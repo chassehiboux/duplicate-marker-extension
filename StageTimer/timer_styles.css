@@ -744,6 +744,12 @@ body:has(.open > .dropdown-menu) #pyramid-stage-timer-abort {
     color: #51656f;
 }
 
+.dup-epgu-summary-meta .dup-epgu-summary-date-loader {
+    display: inline-block;
+    margin-right: 7px;
+    vertical-align: middle;
+}
+
 .dup-epgu-summary-list {
     display: flex;
     flex-direction: column;

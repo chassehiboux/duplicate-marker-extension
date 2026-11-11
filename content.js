@@ -14117,6 +14117,10 @@
 
     if (!selectedDateAvailable && !rowsLoadError) {
       meta.textContent = `Загружаем сводку за ${displayDate}…`;
+      const spinner = document.createElement('span');
+      spinner.className = 'dup-epgu-summary-date-loader';
+      spinner.setAttribute('aria-hidden', 'true');
+      meta.prepend(spinner);
       const loading = document.createElement('div');
       loading.className = 'dup-epgu-summary-empty';
       loading.textContent = 'Эта дата станет доступна сразу после загрузки строк журнала.';
@@ -14318,7 +14322,7 @@
           </form>
           <button type="button" class="dup-epgu-summary-date-button is-next" data-day-delta="1" aria-label="Следующая дата"><span class="dup-epgu-summary-date-arrow" aria-hidden="true">›</span><span class="dup-epgu-summary-date-loader" aria-hidden="true"></span></button>
         </div>
-        <div class="dup-epgu-summary-meta"></div>
+        <div class="dup-epgu-summary-meta" role="status"></div>
         <div class="dup-epgu-summary-list" role="list"></div>
         <div class="dup-epgu-registry-check-status" aria-live="polite"></div>
         <div class="dup-epgu-summary-actions">
