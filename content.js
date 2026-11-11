@@ -14115,16 +14115,14 @@
     const displayDate = formatEpguDateKeyForDisplay(selectedDateKey);
     list.textContent = '';
 
-    if (!selectedDateAvailable && !rowsLoadError) {
+    const loadingDate = !selectedDateAvailable && !rowsLoadError;
+    meta.classList.toggle('is-loading', loadingDate);
+    if (loadingDate) {
       meta.textContent = `Загружаем сводку за ${displayDate}…`;
       const spinner = document.createElement('span');
       spinner.className = 'dup-epgu-summary-date-loader';
       spinner.setAttribute('aria-hidden', 'true');
       meta.prepend(spinner);
-      const loading = document.createElement('div');
-      loading.className = 'dup-epgu-summary-empty';
-      loading.textContent = 'Эта дата станет доступна сразу после загрузки строк журнала.';
-      list.appendChild(loading);
       if (retryButton instanceof HTMLButtonElement) {
         retryButton.disabled = true;
         retryButton.textContent = 'Загрузка сводки…';

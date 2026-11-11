@@ -744,10 +744,26 @@ body:has(.open > .dropdown-menu) #pyramid-stage-timer-abort {
     color: #51656f;
 }
 
-.dup-epgu-summary-meta .dup-epgu-summary-date-loader {
-    display: inline-block;
-    margin-right: 7px;
-    vertical-align: middle;
+.dup-epgu-summary-meta.is-loading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 16px 12px;
+    border: 1px solid #b8dcd3;
+    border-radius: 8px;
+    background: #eaf7f3;
+    color: #145345;
+    font-size: 16px;
+    font-weight: 700;
+    text-align: center;
+}
+
+.dup-epgu-summary-meta.is-loading .dup-epgu-summary-date-loader {
+    display: block;
+    flex: none;
+    width: 18px;
+    height: 18px;
 }
 
 .dup-epgu-summary-list {
