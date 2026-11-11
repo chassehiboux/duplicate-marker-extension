@@ -542,9 +542,7 @@ async function collectEpguRequestsWeekRowsInTab(tabId, requestData) {
         const collectedRows = [];
 
         try {
-            let totalPages = 1;
-            let totalRecords = 0;
-            for (let pageNo = 1; pageNo <= totalPages; pageNo += 1) {
+            const readPage = async (pageNo) => {
                 const target = new URL(endpoint.toString());
                 const params = {
                     _search: 'false',
@@ -569,17 +567,47 @@ async function collectEpguRequestsWeekRowsInTab(tabId, requestData) {
                     throw new Error('INVALID_JSON');
                 }
 
-                totalPages = Math.min(100, Math.max(1, Number(data && data.total || 1)));
-                totalRecords = Math.max(0, Number(data && data.records || 0));
-                const sourceRows = Array.isArray(data && data.rows) ? data.rows : [];
-                let oldestComparable = '';
+                if (!Array.isArray(data?.rows)) throw new Error('INVALID_REQUEST_ROWS');
+                const sourceRows = data.rows;
+                const oldestComparable = sourceRows.reduce((oldest, item) => {
+                    const date = toComparableDate(item?.cell?.CreateDate);
+                    return date && (!oldest || date < oldest) ? date : oldest;
+                }, '');
+                return { data, sourceRows, oldestComparable };
+            };
 
-                sourceRows.forEach((item) => {
+            let pageNo = 1;
+            let page = await readPage(pageNo);
+            const singleDay = minComparable === maxComparable;
+            const reportedPages = Math.max(1, Number(page.data?.total || 1));
+            const totalPages = singleDay ? reportedPages : Math.min(100, reportedPages);
+            const totalRecords = Math.max(0, Number(page.data?.records || 0));
+            if (singleDay && page.oldestComparable > maxComparable) {
+                // Find the first page that can contain the requested day in the descending journal.
+                let first = 2;
+                let last = totalPages;
+                let firstMatchingPage = null;
+                while (first <= last) {
+                    const middle = Math.floor((first + last) / 2);
+                    const candidate = await readPage(middle);
+                    if (candidate.oldestComparable > maxComparable) {
+                        first = middle + 1;
+                    } else {
+                        firstMatchingPage = candidate;
+                        pageNo = middle;
+                        last = middle - 1;
+                    }
+                }
+                if (!firstMatchingPage) return { success: true, rows: collectedRows, totalRecords };
+                page = firstMatchingPage;
+            }
+
+            for (; pageNo <= totalPages; pageNo += 1) {
+                page.sourceRows.forEach((item) => {
                     const cell = item && item.cell && typeof item.cell === 'object' ? item.cell : {};
                     const createDate = normalizeText(cell.CreateDate);
                     const comparableDate = toComparableDate(createDate);
                     if (!comparableDate) return;
-                    if (!oldestComparable || comparableDate < oldestComparable) oldestComparable = comparableDate;
                     if (comparableDate < minComparable || comparableDate > maxComparable) return;
                     collectedRows.push({
                         id: normalizeText(cell.Id || (item && item.id)),
@@ -591,7 +619,8 @@ async function collectEpguRequestsWeekRowsInTab(tabId, requestData) {
                     });
                 });
 
-                if (oldestComparable && oldestComparable < minComparable) break;
+                if (page.oldestComparable && page.oldestComparable < minComparable) break;
+                if (pageNo < totalPages) page = await readPage(pageNo + 1);
             }
 
             return { success: true, rows: collectedRows, totalRecords };

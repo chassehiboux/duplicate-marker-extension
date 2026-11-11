@@ -11757,6 +11757,7 @@
   let epguRegistryCheckCachePromise = null;
   let epguSummarySelectedDateKey = '';
   let epguSummaryRowsByDate = new Map();
+  const epguSummaryHistoricalDays = new Map();
   let epguSummaryCompleteDateKeys = new Set();
   let epguSummaryRowsLoadPromise = null;
   let epguSummaryRowsLoadHost = '';
@@ -11867,7 +11868,7 @@
     if (!(date instanceof Date) || Number.isNaN(date.getTime())) return '';
     const day = String(date.getDate()).padStart(2, '0');
     const month = String(date.getMonth() + 1).padStart(2, '0');
-    return `${day}-${month}-${date.getFullYear()}`;
+    return `${day}-${month}-${String(date.getFullYear()).padStart(4, '0')}`;
   }
 
   function shiftEpguDateKey(dateKey, dayDelta) {
@@ -11891,12 +11892,14 @@
   }
 
   function normalizeEpguSummarySelectedDateKey(dateKey) {
-    const range = getEpguSummaryDateRange();
+    const todayKey = getEpguTodayDateKey();
     const candidate = getEpguDateComparableKey(dateKey);
-    const minimum = getEpguDateComparableKey(range.minDateKey);
-    const maximum = getEpguDateComparableKey(range.maxDateKey);
-    if (!candidate || candidate < minimum || candidate > maximum) return range.maxDateKey;
+    if (!parseEpguDateKey(dateKey) || candidate > getEpguDateComparableKey(todayKey)) return todayKey;
     return String(dateKey || '').trim();
+  }
+
+  function isEpguSummaryHistoricalDate(dateKey) {
+    return getEpguDateComparableKey(dateKey) < getEpguDateComparableKey(getEpguSummaryDateRange().minDateKey);
   }
 
   function getEpguSummarySelectedDateKey() {
@@ -11922,7 +11925,9 @@
   }
 
   function isEpguSummaryDateComplete(dateKey) {
-    return epguSummaryRowsLoaded || epguSummaryCompleteDateKeys.has(normalizeEpguSummarySelectedDateKey(dateKey));
+    const normalized = normalizeEpguSummarySelectedDateKey(dateKey);
+    if (isEpguSummaryHistoricalDate(normalized)) return !!epguSummaryHistoricalDays.get(normalized)?.rows;
+    return epguSummaryRowsLoaded || epguSummaryCompleteDateKeys.has(normalized);
   }
 
   function isEpguSummaryDateAvailable(dateKey) {
@@ -11945,6 +11950,7 @@
       epguSummaryRowsLoadError = '';
       epguSummaryRowsLoaded = false;
       epguSummaryRowsByDate = new Map();
+      epguSummaryHistoricalDays.clear();
       epguSummaryCompleteDateKeys = new Set();
     }
     if (epguSummaryRowsLoaded) return;
@@ -11990,6 +11996,36 @@
     }
     if (isFirstPage && rowsByDate.has(previousKey) && (isLastPage || hasDateOlderThan(previousKey))) {
       epguSummaryCompleteDateKeys.add(previousKey);
+    }
+  }
+
+  async function loadEpguSummaryHistoricalDay(modal, dateKey) {
+    if (!isEpguSummaryHistoricalDate(dateKey)) return;
+    const existing = epguSummaryHistoricalDays.get(dateKey);
+    if (existing && !existing.error) return;
+    const day = { rows: null, error: '' };
+    epguSummaryHistoricalDays.set(dateKey, day);
+
+    try {
+      const response = await sendRuntimeMessage({
+        action: 'EPGU_REQUESTS_WEEK_LOAD',
+        data: {
+          baseHost: String(window.location.hostname || '').trim().toLowerCase(),
+          minDateKey: dateKey,
+          maxDateKey: dateKey
+        }
+      });
+      if (!response || response.success !== true || !Array.isArray(response.rows)) {
+        throw new Error(response?.error || 'Не удалось получить строки журнала ЕПГУ.');
+      }
+      day.rows = response.rows.filter((row) => parseEpguCreateDateInfo(row?.createDate).dayKey === dateKey);
+    } catch (error) {
+      day.error = error?.message || 'Не удалось загрузить сводку за выбранный день.';
+    } finally {
+      if (epguSummaryHistoricalDays.get(dateKey) === day && getEpguSummarySelectedDateKey() === dateKey &&
+          modal.isConnected && !modal.hidden) {
+        renderEpguSummaryModal(modal);
+      }
     }
   }
 
@@ -12224,7 +12260,7 @@
     const normalizedDateKey = normalizeEpguSummarySelectedDateKey(dateKey);
     const currentCache = await loadEpguRegistryCheckCache();
     const host = normalizeDepartmentContainerHost(window.location.hostname);
-    const nextCache = normalizeEpguRegistryCheckCache(currentCache);
+    const nextCache = { dates: { ...currentCache.dates } };
     const currentDay = nextCache.dates[normalizedDateKey];
     nextCache.dates[normalizedDateKey] = {
       bases: {
@@ -12232,7 +12268,8 @@
         [host]: result
       }
     };
-    const saved = await chromeLocalStorageSet({ [EPGU_REGISTRY_CHECK_CACHE_STORAGE_KEY]: nextCache });
+    const saved = isEpguSummaryHistoricalDate(normalizedDateKey) ||
+      await chromeLocalStorageSet({ [EPGU_REGISTRY_CHECK_CACHE_STORAGE_KEY]: normalizeEpguRegistryCheckCache(nextCache) });
     if (saved) epguRegistryCheckCache = nextCache;
     return saved;
   }
@@ -12750,7 +12787,9 @@
 
   function collectEpguSummaryItems(dateKey = getEpguSummarySelectedDateKey()) {
     const selectedDateKey = normalizeEpguSummarySelectedDateKey(dateKey);
-    const rows = epguSummaryRowsByDate.get(selectedDateKey) || [];
+    const rows = (isEpguSummaryHistoricalDate(selectedDateKey)
+      ? epguSummaryHistoricalDays.get(selectedDateKey)?.rows
+      : epguSummaryRowsByDate.get(selectedDateKey)) || [];
     const groups = new Map();
 
     rows.forEach((row, rowIndex) => {
@@ -13734,6 +13773,7 @@
   function renderEpguSummaryDateNavigator(modal) {
     if (!(modal instanceof HTMLElement)) return;
     const label = modal.querySelector('.dup-epgu-summary-date-label');
+    const editor = modal.querySelector('.dup-epgu-summary-date-editor');
     const previousButton = modal.querySelector('.dup-epgu-summary-date-button.is-previous');
     const nextButton = modal.querySelector('.dup-epgu-summary-date-button.is-next');
     const selectedDateKey = getEpguSummarySelectedDateKey();
@@ -13745,8 +13785,8 @@
     const renderButton = (button, dayDelta, boundaryDateKey) => {
       if (!(button instanceof HTMLButtonElement)) return;
       const targetDateKey = shiftEpguDateKey(selectedDateKey, dayDelta);
-      const atBoundary = selectedDateKey === boundaryDateKey;
-      const targetAvailable = !atBoundary && isEpguSummaryDateAvailable(targetDateKey);
+      const atBoundary = selectedDateKey === boundaryDateKey || !parseEpguDateKey(targetDateKey);
+      const targetAvailable = !atBoundary && (isEpguSummaryHistoricalDate(selectedDateKey) || isEpguSummaryDateAvailable(targetDateKey));
       const targetLoading = !operationBusy && !atBoundary && !targetAvailable && !!epguSummaryRowsLoadPromise;
       button.disabled = operationBusy || atBoundary || !targetAvailable;
       button.classList.toggle('is-loading', targetLoading);
@@ -13754,10 +13794,13 @@
       button.title = targetLoading ? 'Дата загружается' : '';
     };
 
-    if (label instanceof HTMLElement) {
+    if (label instanceof HTMLButtonElement) {
       label.textContent = formatEpguSummaryDateLabel(selectedDateKey);
-      label.setAttribute('datetime', selectedDateKey.split('-').reverse().join('-'));
+      label.disabled = operationBusy;
     }
+    editor?.querySelectorAll('input, button').forEach((control) => {
+      control.disabled = operationBusy;
+    });
     renderButton(previousButton, -1, range.minDateKey);
     renderButton(nextButton, 1, range.maxDateKey);
   }
@@ -13793,9 +13836,7 @@
     modal.querySelectorAll('.dup-epgu-database-button').forEach((button) => {
       if (button instanceof HTMLButtonElement && operationBusy) button.disabled = true;
     });
-    modal.querySelectorAll('.dup-epgu-summary-date-button').forEach((button) => {
-      if (button instanceof HTMLButtonElement && operationBusy) button.disabled = true;
-    });
+    renderEpguSummaryDateNavigator(modal);
     modal.querySelectorAll('.dup-epgu-registry-conduct-button').forEach((button) => {
       if (!(button instanceof HTMLButtonElement)) return;
       button.disabled = operationBusy;
@@ -13944,6 +13985,7 @@
     }
 
     modal.dataset.databaseSwitching = 'true';
+    renderEpguRegistryCheckControls(modal);
     modal.querySelectorAll('.dup-epgu-database-button').forEach((button) => {
       if (button instanceof HTMLButtonElement) button.disabled = true;
     });
@@ -13962,6 +14004,7 @@
     if (!markerSaved) {
       modal.dataset.databaseSwitching = 'false';
       renderEpguDatabaseSwitcher(modal);
+      renderEpguRegistryCheckControls(modal);
       if (status instanceof HTMLElement) {
         status.textContent = 'Не удалось подготовить автоматическое открытие сводки после перехода.';
         status.hidden = false;
@@ -13978,6 +14021,7 @@
         if (!modal.isConnected || modal.dataset.databaseSwitching !== 'true') return;
         modal.dataset.databaseSwitching = 'false';
         renderEpguDatabaseSwitcher(modal);
+        renderEpguRegistryCheckControls(modal);
         if (status instanceof HTMLElement) {
           status.textContent = `База «${database.label}» открыта в отдельной вкладке.`;
           status.hidden = false;
@@ -13989,6 +14033,7 @@
       await clearEpguSummaryReopenPending();
       modal.dataset.databaseSwitching = 'false';
       renderEpguDatabaseSwitcher(modal);
+      renderEpguRegistryCheckControls(modal);
       if (status instanceof HTMLElement) {
         status.textContent = `Не удалось перейти в базу «${database.label}».`;
         status.hidden = false;
@@ -14053,7 +14098,6 @@
     if (!(modal instanceof HTMLElement)) return;
 
     renderEpguDatabaseSwitcher(modal);
-    renderEpguSummaryDateNavigator(modal);
     const meta = modal.querySelector('.dup-epgu-summary-meta');
     const list = modal.querySelector('.dup-epgu-summary-list');
     const retryButton = modal.querySelector('.dup-epgu-summary-retry-button');
@@ -14064,10 +14108,14 @@
     const isTodaySelected = selectedDateKey === getEpguTodayDateKey();
     const selectedDateComplete = isEpguSummaryDateComplete(selectedDateKey);
     const selectedDateAvailable = isEpguSummaryDateAvailable(selectedDateKey);
+    const historicalDate = isEpguSummaryHistoricalDate(selectedDateKey);
+    const rowsLoadError = historicalDate
+      ? epguSummaryHistoricalDays.get(selectedDateKey)?.error
+      : epguSummaryRowsLoadError;
     const displayDate = formatEpguDateKeyForDisplay(selectedDateKey);
     list.textContent = '';
 
-    if (!selectedDateAvailable && (epguSummaryRowsLoadPromise || (!epguSummaryRowsLoaded && !epguSummaryRowsLoadError))) {
+    if (!selectedDateAvailable && !rowsLoadError) {
       meta.textContent = `Загружаем сводку за ${displayDate}…`;
       const loading = document.createElement('div');
       loading.className = 'dup-epgu-summary-empty';
@@ -14082,17 +14130,21 @@
       return;
     }
 
-    if (!selectedDateAvailable && epguSummaryRowsLoadError) {
+    if (!selectedDateAvailable && rowsLoadError) {
       meta.textContent = 'Не удалось загрузить полную сводку ЕПГУ.';
       const error = document.createElement('div');
       error.className = 'dup-epgu-summary-empty is-error';
-      error.textContent = epguSummaryRowsLoadError;
+      error.textContent = rowsLoadError;
       list.appendChild(error);
       if (retryButton instanceof HTMLButtonElement) {
         retryButton.disabled = true;
         retryButton.textContent = 'Сводка недоступна';
       }
-      if (retryHint instanceof HTMLElement) retryHint.textContent = 'Доступные даты остались в сводке. Закройте и повторно откройте окно, чтобы повторить загрузку остальных.';
+      if (retryHint instanceof HTMLElement) {
+        retryHint.textContent = historicalDate
+          ? 'Чтобы повторить загрузку, нажмите на дату и подтвердите её ещё раз.'
+          : 'Доступные даты остались в сводке. Закройте и повторно откройте окно, чтобы повторить загрузку остальных.';
+      }
       renderEpguRegistryCheckControls(modal);
       return;
     }
@@ -14100,7 +14152,7 @@
     const summary = collectEpguSummaryItems(selectedDateKey);
     const retryTargets = collectEpguRetryTargets(summary);
     const registryCheckResult = getEpguRegistryCheckResultForCurrentBase(selectedDateKey);
-    const loadingSuffix = epguSummaryRowsLoadPromise && !epguSummaryRowsLoaded
+    const loadingSuffix = historicalDate ? '' : epguSummaryRowsLoadPromise && !epguSummaryRowsLoaded
       ? selectedDateComplete
         ? ' Остальные даты загружаются.'
         : ' Предварительные данные из открытого грида; полная сводка загружается.'
@@ -14258,7 +14310,12 @@
         </div>
         <div class="dup-epgu-summary-date-nav" role="group" aria-label="Выбор даты сводки ЕПГУ">
           <button type="button" class="dup-epgu-summary-date-button is-previous" data-day-delta="-1" aria-label="Предыдущая дата"><span class="dup-epgu-summary-date-arrow" aria-hidden="true">‹</span><span class="dup-epgu-summary-date-loader" aria-hidden="true"></span></button>
-          <time class="dup-epgu-summary-date-label"></time>
+          <button type="button" class="dup-epgu-summary-date-label" title="Ввести дату"></button>
+          <form class="dup-epgu-summary-date-editor" hidden novalidate>
+            <input type="text" inputmode="numeric" autocomplete="off" placeholder="дд.мм.гггг" aria-label="Дата в формате дд.мм.гггг">
+            <button type="submit" class="dup-epgu-summary-date-apply">ОК</button>
+            <div class="dup-epgu-summary-date-error" role="status"></div>
+          </form>
           <button type="button" class="dup-epgu-summary-date-button is-next" data-day-delta="1" aria-label="Следующая дата"><span class="dup-epgu-summary-date-arrow" aria-hidden="true">›</span><span class="dup-epgu-summary-date-loader" aria-hidden="true"></span></button>
         </div>
         <div class="dup-epgu-summary-meta"></div>
@@ -14274,8 +14331,68 @@
       </div>
     `;
 
+    const dateLabel = modal.querySelector('.dup-epgu-summary-date-label');
+    const dateEditor = modal.querySelector('.dup-epgu-summary-date-editor');
+    const dateInput = dateEditor.querySelector('input');
+    const dateError = dateEditor.querySelector('.dup-epgu-summary-date-error');
+    const closeDateEditor = () => {
+      dateEditor.hidden = true;
+      dateLabel.hidden = false;
+    };
+    const selectDate = (dateKey) => {
+      closeDateEditor();
+      epguSummarySelectedDateKey = dateKey;
+      epguRegistryCheckNotice = '';
+      epguRegistryCheckNoticeIsError = false;
+      void loadEpguSummaryHistoricalDay(modal, dateKey);
+      renderEpguSummaryModal(modal);
+    };
+    dateLabel.addEventListener('click', () => {
+      dateInput.value = formatEpguDateKeyForDisplay(getEpguSummarySelectedDateKey());
+      dateInput.removeAttribute('aria-invalid');
+      dateError.textContent = '';
+      dateLabel.hidden = true;
+      dateEditor.hidden = false;
+      dateInput.select();
+      dateInput.focus();
+    });
+    dateInput.addEventListener('input', () => {
+      const value = dateInput.value;
+      const digitsBeforeCaret = value.slice(0, dateInput.selectionStart).replace(/\D/g, '').length;
+      const digits = value.replace(/\D/g, '').slice(0, 8);
+      const formatted = [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4)].filter(Boolean).join('.');
+      if (formatted !== value) {
+        dateInput.value = formatted;
+        const caret = digitsBeforeCaret + Number(digitsBeforeCaret > 2) + Number(digitsBeforeCaret > 4);
+        dateInput.setSelectionRange(caret, caret);
+      }
+      dateInput.removeAttribute('aria-invalid');
+      dateError.textContent = '';
+    });
+    dateEditor.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (dateInput.disabled) return;
+      const dateKey = dateInput.value.replace(/\./g, '-');
+      if (!parseEpguDateKey(dateKey) || normalizeEpguSummarySelectedDateKey(dateKey) !== dateKey) {
+        dateInput.setAttribute('aria-invalid', 'true');
+        dateError.textContent = 'Введите существующую дату не позже сегодняшней.';
+        dateInput.focus();
+        return;
+      }
+      selectDate(dateKey);
+      dateLabel.focus();
+    });
+    dateEditor.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeDateEditor();
+      dateLabel.focus();
+    });
+
     const close = () => {
       if (epguRegistryCheckRunning || epguRegistryConductingKey) return;
+      closeDateEditor();
       modal.hidden = true;
     };
     modal.addEventListener('click', (event) => {
@@ -14298,10 +14415,7 @@
         shiftEpguDateKey(getEpguSummarySelectedDateKey(), dayDelta)
       );
       if (!nextDateKey || nextDateKey === getEpguSummarySelectedDateKey()) return;
-      epguSummarySelectedDateKey = nextDateKey;
-      epguRegistryCheckNotice = '';
-      epguRegistryCheckNoticeIsError = false;
-      renderEpguSummaryModal(modal);
+      selectDate(nextDateKey);
     }, { capture: true });
     modal.querySelector('.dup-epgu-database-switcher')?.addEventListener('click', (event) => {
       const button = event.target instanceof Element
@@ -14327,6 +14441,7 @@
     prepareEpguSummaryRowsForCurrentBase();
     const registryCachePromise = loadEpguRegistryCheckCache();
     const summaryRowsPromise = loadEpguSummaryRowsForCurrentBase();
+    void loadEpguSummaryHistoricalDay(modal, epguSummarySelectedDateKey);
     renderEpguSummaryModal(modal);
     modal.hidden = false;
     void Promise.allSettled([

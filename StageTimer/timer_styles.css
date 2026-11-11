@@ -675,12 +675,67 @@ body:has(.open > .dropdown-menu) #pyramid-stage-timer-abort {
 
 .dup-epgu-summary-date-label {
     min-width: 160px;
+    border: 1px solid #cbd9df;
+    border-radius: 8px;
+    background: #fff;
     color: #243943;
+    cursor: pointer;
     font-size: 15px;
     font-weight: 800;
     line-height: 32px;
     text-align: center;
     white-space: nowrap;
+}
+
+.dup-epgu-summary-date-label:hover:not(:disabled),
+.dup-epgu-summary-date-label:focus-visible {
+    border-color: #517e91;
+}
+
+.dup-epgu-summary-date-label:disabled {
+    cursor: default;
+    opacity: 0.65;
+}
+
+.dup-epgu-summary-date-editor:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    max-width: 180px;
+    margin: 0;
+}
+
+.dup-epgu-summary-date-editor input,
+.dup-epgu-summary-date-apply {
+    box-sizing: border-box;
+    height: 34px;
+    border: 1px solid #cbd9df;
+    border-radius: 8px;
+    background: #fff;
+    color: #243943;
+    text-align: center;
+}
+
+.dup-epgu-summary-date-editor input {
+    width: 110px;
+    font-variant-numeric: tabular-nums;
+}
+
+.dup-epgu-summary-date-editor input[aria-invalid="true"] {
+    border-color: #aa352e;
+}
+
+.dup-epgu-summary-date-error {
+    flex-basis: 100%;
+    color: #aa352e;
+    font-size: 12px;
+    text-align: center;
+}
+
+.dup-epgu-summary-date-error:empty {
+    display: none;
 }
 
 .dup-epgu-summary-meta {

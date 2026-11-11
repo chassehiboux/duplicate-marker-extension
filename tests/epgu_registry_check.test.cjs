@@ -78,3 +78,33 @@ test('always rechecks previously positive departments', () => {
   const departments = [{ depid: '1' }, { depid: '2' }];
   assert.deepEqual(Array.from(context.getEpguRegistryDepartmentsForRecheck({ departments })), departments);
 });
+
+test('loads a historical summary day across page boundaries beyond the weekly page limit', async () => {
+  const requestedPages = [];
+  const context = vm.createContext({
+    URL,
+    window: { location: { hostname: 'example.test', origin: 'https://example.test' } },
+    fetch: async (url) => {
+      const page = Number(new URL(url).searchParams.get('page'));
+      requestedPages.push(page);
+      const dates = page < 137 ? ['04-11-2026']
+        : page === 137 ? ['04-11-2026', '03-11-2026']
+          : page === 138 ? ['03-11-2026', '01-11-2026'] : ['01-11-2026'];
+      const rows = dates.map((CreateDate, index) => ({ cell: { Id: `${page}-${index}`, CreateDate } }));
+      return { ok: true, text: async () => JSON.stringify({ total: 180, rows }) };
+    },
+    executeScriptInTabAsync: async (_id, fn, args) => fn(...args)
+  });
+  vm.runInContext(section(background, 'async function collectEpguRequestsWeekRowsInTab(', 'function normalizeEpguRegistryConductRequest('), context);
+  const load = (dateKey) => context.collectEpguRequestsWeekRowsInTab(1, {
+    baseHost: 'example.test',
+    minDateKey: dateKey,
+    maxDateKey: dateKey
+  });
+
+  const found = await load('03-11-2026');
+  assert.deepEqual(Array.from(found.rows, (row) => row.id), ['137-1', '138-0']);
+  assert.ok(requestedPages.length < 15);
+  assert.equal((await load('02-11-2026')).rows.length, 0);
+  assert.equal((await load('01-10-2026')).rows.length, 0);
+});
