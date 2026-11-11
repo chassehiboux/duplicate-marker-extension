@@ -975,7 +975,11 @@ async function collectEpguRegistryRowsInTab(tabId, requestData, detailCache = ne
                     for (const item of data.rows) {
                         const cell = item && item.cell;
                         if (!cell || typeof cell.StatusName !== 'string') throw new Error('DETAIL_STATUS_MISSING');
-                        statuses.add(normalizeText(cell.StatusName).toLowerCase().replace(/ё/g, 'е'));
+                        const status = normalizeText(cell.StatusName)
+                            .replace(/^[\p{Pd}\u2212\s]+|[\p{Pd}\u2212\s]+$/gu, '')
+                            .toLowerCase()
+                            .replace(/ё/g, 'е');
+                        statuses.add(status);
                     }
                 }
                 if (received !== expected) throw new Error('INCOMPLETE_DETAIL_ROWS');

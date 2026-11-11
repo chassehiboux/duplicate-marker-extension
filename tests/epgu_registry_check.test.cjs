@@ -55,6 +55,16 @@ test('reads later detail pages and normalizes both problem statuses', async () =
   assert.equal(rows[0].hasCaseSearch, true);
   assert.equal(rows[0].statusName, 'Проведен');
 });
+test('recognizes unknown detail status surrounded by dashes in a conducted registry', async () => {
+  for (const status of ['-неизвестно-', '— Неизвестно —', '− Неизвестно −']) {
+    const rows = await scan(url => url.pathname.endsWith('/data') ? list() : {
+      total: 1, records: 1, rows: [{ cell: { StatusName: status } }]
+    });
+    assert.equal(rows[0].statusName, 'Проведен');
+    assert.equal(rows[0].hasUnknown, true, status);
+    assert.equal(context.resolveEpguRegistrySummaryMeta(rows, true).color, 'yellow');
+  }
+});
 test('rejects partial detail results and malformed responses', async () => {
   await assert.rejects(scan(url => url.pathname.endsWith('/data') ? list() : { total: 1, records: 2, rows: [] }), /INCOMPLETE_DETAIL_ROWS/);
   await assert.rejects(scan(url => url.pathname.endsWith('/data') ? list() : {}), /INVALID_DETAIL_DATA/);
