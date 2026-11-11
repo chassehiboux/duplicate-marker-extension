@@ -279,9 +279,9 @@
   const EPGU_REQUESTS_SUMMARY_REOPEN_TTL_MS = 2 * 60 * 1000;
   const EPGU_REQUESTS_SUMMARY_DAYS_BACK = 7;
   const EPGU_REQUESTS_DATABASES = Object.freeze([
-    { depid: '39', label: 'Курган', host: 'kgn.pyramid.vostok-electra.ru' },
+    { depid: '39', label: 'Курган', host: 'kgn.pyramid.vostok-electra.ru', registryOnlyClaimant: 'Восток' },
     { depid: '66', label: 'Основная', host: 'pyramid.vostok-electra.ru' },
-    { depid: '70', label: 'ЮРИЦ', host: 'yuric.pyramid.vostok-electra.ru' }
+    { depid: '70', label: 'ЮРИЦ', host: 'yuric.pyramid.vostok-electra.ru', registryOnlyClaimant: 'Восток' }
   ]);
   const EPGU_REQUESTS_FORM_PATH_PART = '/ovzid/epgurequests/form';
   const EPGU_REQUESTS_CREATE_BUTTON_ID = 'fromsbrfbutton';
@@ -12860,6 +12860,14 @@
     };
   }
 
+  function getEpguSummaryDisplayItems(items, database) {
+    const claimant = database?.registryOnlyClaimant;
+    if (!claimant || items.some((item) => canonicalizeEpguRegistryClaimant(item.claimantKey) === claimant)) {
+      return items;
+    }
+    return [...items, { claimantKey: claimant, count: 0, bestEntry: null, entries: [] }];
+  }
+
   function collectEpguRetryTargets(summary) {
     const sourceItems = summary && Array.isArray(summary.items) ? summary.items : [];
     return sourceItems.filter((item) => {
@@ -14152,6 +14160,7 @@
     }
 
     const summary = collectEpguSummaryItems(selectedDateKey);
+    const displayItems = getEpguSummaryDisplayItems(summary.items, getActiveEpguDatabase());
     const retryTargets = collectEpguRetryTargets(summary);
     const registryCheckResult = getEpguRegistryCheckResultForCurrentBase(selectedDateKey);
     const loadingSuffix = historicalDate ? '' : epguSummaryRowsLoadPromise && !epguSummaryRowsLoaded
@@ -14162,7 +14171,7 @@
         ? ' Остальные даты загрузить не удалось.'
         : '';
     meta.textContent = (summary.items.length
-      ? `За ${displayDate}. Уникальных взыскателей: ${summary.items.length}.`
+      ? `За ${displayDate}. Взыскателей с запросами: ${summary.items.length}.`
       : `За ${displayDate} запросов не найдено.`) + loadingSuffix;
     if (retryButton instanceof HTMLButtonElement) {
       retryButton.disabled = !selectedDateComplete || !isTodaySelected || retryTargets.length < 1 || epguRetryBatchRunning;
@@ -14172,7 +14181,7 @@
         ? 'Повторные запросы — только сегодня'
         : retryTargets.length
           ? `Отправить запросы по неуспешным (${retryTargets.length})`
-          : 'Все взыскатели успешны';
+          : summary.items.length ? 'Все взыскатели успешны' : 'Нет запросов за сегодня';
     }
     if (retryHint instanceof HTMLElement) {
       retryHint.textContent = !selectedDateComplete
@@ -14184,7 +14193,7 @@
           : 'За сегодня нет взыскателей, которым нужен повторный запрос.';
     }
 
-    if (!summary.items.length) {
+    if (!displayItems.length) {
       const empty = document.createElement('div');
       empty.className = 'dup-epgu-summary-empty';
       empty.textContent = `За ${displayDate} записей не найдено.`;
@@ -14193,15 +14202,16 @@
       return;
     }
 
-    summary.items.forEach((item, index) => {
+    displayItems.forEach((item, index) => {
+      const bestEntry = item.bestEntry;
       const row = document.createElement('div');
       row.className = 'dup-epgu-summary-item';
       row.title = [
         item.claimantKey,
-        `Лучший статус за ${displayDate}: ${item.bestEntry.statusMeta.label}`,
+        bestEntry ? `Лучший статус за ${displayDate}: ${bestEntry.statusMeta.label}` : '',
         `Запросов за ${displayDate}: ${item.count}`,
-        item.bestEntry.dateInfo.rawText ? `Последний учтенный запрос: ${item.bestEntry.dateInfo.rawText}` : '',
-        item.bestEntry.messageText ? `Сообщение: ${item.bestEntry.messageText}` : ''
+        bestEntry?.dateInfo.rawText ? `Последний учтенный запрос: ${bestEntry.dateInfo.rawText}` : '',
+        bestEntry?.messageText ? `Сообщение: ${bestEntry.messageText}` : ''
       ].filter(Boolean).join('\n');
 
       const main = document.createElement('div');
@@ -14223,25 +14233,27 @@
       lastRequest.className = 'dup-epgu-summary-subline';
       lastRequest.textContent = item.entries[0] && item.entries[0].dateInfo && item.entries[0].dateInfo.rawText
         ? `Последний запрос: ${formatEpguDateTimeForDisplay(item.entries[0].dateInfo.rawText)}`
-        : 'Дата запроса не указана';
+        : bestEntry ? 'Дата запроса не указана' : 'Запросов за день в этой базе нет';
       main.appendChild(lastRequest);
 
-      if (item.bestEntry.messageText) {
+      if (bestEntry?.messageText) {
         const messageLine = document.createElement('div');
         messageLine.className = 'dup-epgu-summary-summary-message';
-        messageLine.textContent = `Сообщение: ${item.bestEntry.messageText}`;
-        messageLine.title = item.bestEntry.messageText;
+        messageLine.textContent = `Сообщение: ${bestEntry.messageText}`;
+        messageLine.title = bestEntry.messageText;
         main.appendChild(messageLine);
       }
 
       const side = document.createElement('div');
       side.className = 'dup-epgu-summary-side';
 
-      const status = createEpguSummaryBadge(
-        item.bestEntry.statusMeta.label,
-        'dup-epgu-summary-status',
-        item.bestEntry.statusMeta.color
-      );
+      if (bestEntry) {
+        side.appendChild(createEpguSummaryBadge(
+          bestEntry.statusMeta.label,
+          'dup-epgu-summary-status',
+          bestEntry.statusMeta.color
+        ));
+      }
 
       const claimantRegistries = getEpguClaimantRegistries(registryCheckResult, item.claimantKey);
       const registryMeta = resolveEpguRegistrySummaryMeta(claimantRegistries, !!registryCheckResult);
@@ -14254,7 +14266,7 @@
         registryMeta.color
       );
 
-      side.append(status, registryStatus);
+      side.appendChild(registryStatus);
       row.append(main, side);
       if (registryCheckResult) {
         const details = createEpguRegistryDetails(claimantRegistries, item.claimantKey);

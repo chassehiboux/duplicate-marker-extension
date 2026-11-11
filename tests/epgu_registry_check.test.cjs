@@ -89,6 +89,37 @@ test('always rechecks previously positive departments', () => {
   assert.deepEqual(Array.from(context.getEpguRegistryDepartmentsForRecheck({ departments })), departments);
 });
 
+test('shows Vostok registries without requests only in Kurgan and YURIC', () => {
+  const summaryContext = vm.createContext({});
+  vm.runInContext(
+    section(content, '  const EPGU_REQUESTS_DATABASES =', '  const EPGU_REQUESTS_FORM_PATH_PART =') +
+    section(content, '  function normalizeEpguRequestsCellText(', '  function normalizeEpguComparisonKey(') +
+    section(content, '  const EPGU_REGISTRY_CLAIMANT_ALIASES =', '  function createEmptyEpguRegistryCheckCache(') +
+    section(content, '  function getEpguClaimantRegistries(', '  function resolveEpguRegistrySummaryMeta(') +
+    section(content, '  function getEpguSummaryDisplayItems(', '  function normalizeEpguRetryExcludedClaimants(') +
+    'globalThis.databases = EPGU_REQUESTS_DATABASES;',
+    summaryContext
+  );
+  const requests = [];
+  const registry = { registryId: '123', claimantKeys: ['Восток'] };
+  const cache = { registries: [registry] };
+  for (const database of summaryContext.databases) {
+    const items = summaryContext.getEpguSummaryDisplayItems(requests, database);
+    if (database.depid === '66') {
+      assert.equal(items.length, 0);
+      continue;
+    }
+    assert.equal(items.length, 1);
+    assert.equal(items[0].claimantKey, 'Восток');
+    assert.equal(items[0].count, 0);
+    assert.equal(summaryContext.collectEpguRetryTargets({ items }).length, 0);
+    assert.equal(summaryContext.getEpguClaimantRegistries(cache, items[0].claimantKey)[0], registry);
+    const actualRequests = [{ claimantKey: 'АО «ЭК Восток»', count: 2 }];
+    assert.equal(summaryContext.getEpguSummaryDisplayItems(actualRequests, database), actualRequests);
+  }
+  assert.equal(requests.length, 0);
+});
+
 test('loads a historical summary day across page boundaries beyond the weekly page limit', async () => {
   const requestedPages = [];
   const context = vm.createContext({
