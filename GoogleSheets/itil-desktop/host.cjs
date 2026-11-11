@@ -173,10 +173,11 @@ async function searchItil(run, message) {
     try {
       run('focus-window', ...windowArgs);
     } catch (error) {
-      if (error.code !== 'ACTION_FAILED' || !error.safeToRetry) throw error;
-      const current = getTargetWindow();
-      if (current.is_focused) return;
-      if (!current.minimized) run('minimize', ...windowArgs);
+      if (error.code !== 'ACTION_FAILED') throw error;
+      // Focus can arrive after agent-desktop reports an unknown outcome.
+      const actual = getTargetWindow();
+      if (actual.is_focused) return;
+      if (!actual.minimized) run('minimize', ...windowArgs);
       run('restore', ...windowArgs);
       if (!getTargetWindow().is_focused) {
         await poll(getTargetWindow, (window) => window.is_focused, 15000,
