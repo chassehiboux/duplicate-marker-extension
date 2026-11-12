@@ -689,7 +689,7 @@ function normalizeEpguRegistryConductRequest(data) {
 async function conductEpguRegistryInTab(tabId, requestData) {
     const result = await executeScriptInTabAsync(tabId, async (payload) => {
         const normalizeText = (value) => String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
-        const normalizeKey = (value) => normalizeText(value).replace(/ё/g, 'е').replace(/Ё/g, 'Е').toLocaleLowerCase('ru-RU');
+        const normalizeKey = (value) => normalizeText(value).replace(/[«»]/g, '"').toLocaleLowerCase('ru-RU').replace(/ё/g, 'е');
         const delay = (timeoutMs) => new Promise((resolve) => setTimeout(resolve, timeoutMs));
         const isVisible = (element) => {
             if (!(element instanceof HTMLElement)) return false;
@@ -715,51 +715,26 @@ async function conductEpguRegistryInTab(tabId, requestData) {
             return normalizeText(cell && (cell.textContent || cell.innerText));
         };
         const getGridRows = () => Array.from(document.querySelectorAll('#list tbody > tr.jqgrow'));
-        const findRegistryRow = (requireExpectedStatus) => {
-            const expectedStatuses = new Set(payload.expectedStatusNames.map(normalizeKey));
+        const findRegistryRow = () => {
             return getGridRows().find((row) => {
                 const rowId = getCellText(row, 'Id');
                 const fileName = getCellText(row, 'FileName');
                 const typeName = getCellText(row, 'TypeName');
-                const statusName = getCellText(row, 'StatusName');
                 return rowId === payload.registryId &&
-                    fileName === payload.fileName &&
-                    typeName === payload.typeName &&
-                    (!requireExpectedStatus || expectedStatuses.size === 0 || expectedStatuses.has(normalizeKey(statusName)));
+                    normalizeKey(fileName) === normalizeKey(payload.fileName) &&
+                    normalizeKey(typeName) === normalizeKey(payload.typeName);
             }) || null;
         };
-        const triggerFileFilter = () => {
-            const input = document.querySelector('#gs_FileName, input[name="FileName"]');
-            if (!(input instanceof HTMLInputElement)) return false;
-            const valueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
-            if (valueSetter && typeof valueSetter.set === 'function') valueSetter.set.call(input, payload.fileName);
-            else input.value = payload.fileName;
-            input.dispatchEvent(new Event('input', { bubbles: true }));
-            input.dispatchEvent(new Event('change', { bubbles: true }));
-            input.dispatchEvent(new KeyboardEvent('keydown', {
-                key: 'Enter',
-                code: 'Enter',
-                keyCode: 13,
-                which: 13,
-                bubbles: true
-            }));
-            input.dispatchEvent(new KeyboardEvent('keyup', {
-                key: 'Enter',
-                code: 'Enter',
-                keyCode: 13,
-                which: 13,
-                bubbles: true
-            }));
-            const grid = document.getElementById('list');
-            if (grid && typeof grid.triggerToolbar === 'function') grid.triggerToolbar();
-            return true;
-        };
-        const reloadFilteredGrid = async () => {
-            const grid = document.getElementById('list');
-            if (window.jQuery && grid) window.jQuery(grid).trigger('reloadGrid');
-            await delay(250);
-            triggerFileFilter();
-            await delay(500);
+        const getConductDialog = () => {
+            for (const dialog of document.querySelectorAll('[role="dialog"], .ui-dialog')) {
+                if (!isVisible(dialog)) continue;
+                for (const iframe of dialog.querySelectorAll('iframe[src]')) {
+                    const url = new URL(iframe.src, window.location.href);
+                    if (url.origin === window.location.origin && url.pathname === '/ovzid/fsspreestr/process' &&
+                        url.searchParams.get('Id') === payload.registryId) return { dialog, iframe };
+                }
+            }
+            return null;
         };
 
         try {
@@ -767,18 +742,32 @@ async function conductEpguRegistryInTab(tabId, requestData) {
                 throw new Error('Открылась другая база Пирамиды.');
             }
 
-            await waitFor(() => document.querySelector('#gs_FileName, input[name="FileName"]'), 20000, 'Не найден фильтр «Имя файла».');
-            triggerFileFilter();
-            await delay(400);
+            const { grid, idFilter } = await waitFor(() => {
+                const grid = document.getElementById('list');
+                const idFilter = document.querySelector('#gs_list_Id, #gs_Id');
+                return grid && typeof grid.triggerToolbar === 'function' && idFilter instanceof HTMLInputElement
+                    ? { grid, idFilter } : null;
+            }, 20000, 'Не удалось открыть фильтр ID в журнале реестров.');
+            idFilter.value = payload.registryId;
+            grid.triggerToolbar();
 
             const targetRow = await waitFor(
-                () => findRegistryRow(true),
+                findRegistryRow,
                 20000,
-                'Не найдена строка с указанными ID, типом и статусом реестра.'
+                `Не найден реестр № ${payload.registryId} с указанным именем файла и типом.`
             );
+            const expectedStatuses = new Set(payload.expectedStatusNames.map(normalizeKey));
+            const statusName = getCellText(targetRow, 'StatusName');
+            if (expectedStatuses.size && !expectedStatuses.has(normalizeKey(statusName))) {
+                throw new Error(`Статус реестра № ${payload.registryId} изменился: «${statusName}». Запустите проверку реестров ещё раз.`);
+            }
             const checkbox = targetRow.querySelector('input.cbox[type="checkbox"], input[id^="jqg_list_"]');
             if (!(checkbox instanceof HTMLInputElement)) throw new Error('Не найден флажок выбора реестра.');
             if (!checkbox.checked) checkbox.click();
+            const selected = document.querySelectorAll('#list tbody > tr.jqgrow input.cbox:checked');
+            if (selected.length !== 1 || selected[0] !== checkbox) {
+                throw new Error('В журнале должен быть выбран только указанный реестр.');
+            }
 
             const conductToolbarButton = await waitFor(() => (
                 Array.from(document.querySelectorAll('button, [role="button"]')).find((button) => {
@@ -791,33 +780,18 @@ async function conductEpguRegistryInTab(tabId, requestData) {
             ), 10000, 'Не найдена кнопка «Проведение реестра».');
             conductToolbarButton.click();
 
-            const conductDialog = await waitFor(() => (
-                Array.from(document.querySelectorAll('[role="dialog"], .ui-dialog')).find((dialog) => (
-                    isVisible(dialog) &&
-                    normalizeText(dialog.textContent || dialog.innerText).includes('Проведение реестра') &&
-                    dialog.querySelector('iframe')
-                )) || null
-            ), 15000, 'Не открылось окно проведения реестра.');
-            const iframe = conductDialog.querySelector('iframe');
-            await waitFor(() => {
-                if (!(iframe instanceof HTMLIFrameElement)) return null;
-                const candidate = iframe.contentDocument;
-                return candidate && candidate.body ? candidate : null;
-            }, 15000, 'Не загрузилось окно подтверждения проведения.');
-            const confirmButton = await waitFor(() => (
-                (() => {
-                    const currentDocument = iframe instanceof HTMLIFrameElement ? iframe.contentDocument : null;
-                    if (!currentDocument || !currentDocument.body) return null;
-                    return Array.from(currentDocument.querySelectorAll('button, input[type="button"], input[type="submit"], [role="button"]')).find((button) => {
-                        const text = normalizeText(button.textContent || button.innerText || button.value);
-                        return text.includes('Провести реестр') && !button.disabled;
-                    }) || null;
-                })()
-            ), 15000, 'Не найдена кнопка «Провести реестр» в окне подтверждения.');
+            const confirmButton = await waitFor(() => {
+                const iframe = getConductDialog()?.iframe;
+                const currentDocument = iframe?.contentDocument;
+                if (!currentDocument || currentDocument.URL !== iframe.src || currentDocument.readyState === 'loading') return null;
+                const button = currentDocument.querySelector('button#singlebutton');
+                return button && !button.disabled && normalizeText(button.textContent) === 'Провести реестр'
+                    ? button : null;
+            }, 45000, `Не загрузилась кнопка «Провести реестр» для реестра № ${payload.registryId}.`);
             confirmButton.click();
 
             const message = await waitFor(() => {
-                const currentDocument = iframe instanceof HTMLIFrameElement ? iframe.contentDocument : null;
+                const currentDocument = getConductDialog()?.iframe.contentDocument;
                 if (!currentDocument || !currentDocument.body) return '';
                 const alerts = Array.from(currentDocument.querySelectorAll('[role="alert"], .alert'));
                 const alertText = alerts.map((alert) => normalizeText(alert.textContent || alert.innerText)).find(Boolean);
@@ -826,32 +800,14 @@ async function conductEpguRegistryInTab(tabId, requestData) {
             const successPattern = new RegExp(`Реестр\\s+${payload.registryId}\\s*-\\s*Реестр провед[её]н`, 'i');
             if (!successPattern.test(message)) throw new Error(message);
 
-            const closeButton = Array.from(conductDialog.querySelectorAll('button')).find((button) => (
+            const closeButton = Array.from(getConductDialog()?.dialog.querySelectorAll('button') || []).find((button) => (
                 normalizeText(button.textContent || button.innerText) === 'Закрыть'
             ));
             if (closeButton instanceof HTMLButtonElement) closeButton.click();
 
-            let refreshedRow = null;
-            let statusName = '';
-            const positiveStatuses = new Set([
-                'проведен',
-                'проведено',
-                'проведен (нет данных)',
-                'проведено (нет данных)'
-            ]);
-            for (let attempt = 1; attempt <= 12; attempt += 1) {
-                await reloadFilteredGrid();
-                refreshedRow = findRegistryRow(false);
-                statusName = refreshedRow ? getCellText(refreshedRow, 'StatusName') : '';
-                if (statusName && positiveStatuses.has(normalizeKey(statusName))) break;
-            }
-            if (!refreshedRow) throw new Error('После проведения реестр не найден повторно.');
-            if (!statusName) throw new Error('После проведения не удалось прочитать статус реестра.');
-
             return {
                 success: true,
                 registryId: payload.registryId,
-                statusName,
                 message
             };
         } catch (error) {
@@ -1259,7 +1215,8 @@ async function runEpguRegistryConduct(sourceTab, conductRequest) {
         conductResult = await conductEpguRegistryInTab(workerTabId, conductRequest);
         const checkedRows = await collectEpguRegistryRowsInTab(workerTabId, conductRequest);
         const checkedRegistry = checkedRows.find((row) => row.registryId === conductRequest.registryId);
-        if (!checkedRegistry) throw new Error('После проведения не удалось проверить строки реестра. Повторите проверку.');
+        if (!checkedRegistry?.statusName) throw new Error('После проведения не удалось прочитать статус реестра. Повторите проверку.');
+        conductResult.statusName = checkedRegistry.statusName;
         conductResult.hasUnknown = checkedRegistry.hasUnknown;
         conductResult.hasCaseSearch = checkedRegistry.hasCaseSearch;
     } catch (error) {

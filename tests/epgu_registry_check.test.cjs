@@ -6,6 +6,79 @@ const path = require('node:path');
 const background = fs.readFileSync(path.join(__dirname, '../background.js'), 'utf8');
 const content = fs.readFileSync(path.join(__dirname, '../content.js'), 'utf8');
 function section(text, start, end) { return text.slice(text.indexOf(start), text.indexOf(end, text.indexOf(start))); }
+
+test('conducts only the registry found by ID and waits for its own confirmation frame', async () => {
+  class Element {
+    getClientRects() { return [1]; }
+  }
+  class Input extends Element {}
+  const filter = new Input();
+  const checkbox = new Input();
+  checkbox.click = () => { checkbox.checked = true; };
+  const values = { Id: '23593', FileName: 'registry.xml', TypeName: 'Тип', StatusName: 'Ошибка проведения' };
+  const row = new Element();
+  row.querySelector = selector => selector.startsWith('input') ? checkbox
+    : { textContent: values[selector.match(/list_(\w+)/)[1]] };
+  let filtered = false;
+  const grid = { triggerToolbar() {
+    assert.equal(filter.value, '23593');
+    filtered = true;
+  } };
+  const origin = 'https://example.test';
+  const processUrl = id => `${origin}/ovzid/fsspreestr/process?Id=${id}`;
+  let opened = false;
+  let closed = false;
+  let confirms = 0;
+  let framePolls = 0;
+  const confirmButton = { textContent: 'Провести реестр', click: () => { confirms++; } };
+  const frameDocument = {
+    URL: processUrl('23593'), readyState: 'complete', body: {},
+    querySelector: () => confirmButton,
+    querySelectorAll: () => confirms ? [{ textContent: 'Реестр 23593 - Реестр проведён' }] : []
+  };
+  const wrongFrame = { src: processUrl('23597'), get contentDocument() { assert.fail('wrong registry frame'); } };
+  const targetFrame = { src: processUrl('23593'), get contentDocument() {
+    framePolls++;
+    return framePolls === 1 ? { URL: 'about:blank' } : frameDocument;
+  } };
+  const closeButton = new Element();
+  closeButton.textContent = 'Закрыть';
+  closeButton.click = () => { closed = true; };
+  const dialog = new Element();
+  dialog.querySelectorAll = selector => selector.startsWith('iframe')
+    ? [wrongFrame, targetFrame]
+    : [closeButton];
+  const toolbar = new Element();
+  toolbar.textContent = 'Проведение реестра';
+  toolbar.click = () => { opened = true; };
+  const context = vm.createContext({
+    URL, setTimeout: callback => callback(), HTMLElement: Element, HTMLInputElement: Input, HTMLButtonElement: Element,
+    window: {
+      location: { hostname: 'example.test', origin, href: origin + '/ovzid/fsspreestr' },
+      getComputedStyle: () => ({ display: 'block', visibility: 'visible' })
+    },
+    document: {
+      getElementById: () => grid,
+      querySelector: () => filter,
+      querySelectorAll(selector) {
+        if (selector.includes(':checked')) return checkbox.checked ? [checkbox] : [];
+        if (selector.startsWith('#list')) return filtered ? [row] : [];
+        if (selector.startsWith('button')) return [toolbar];
+        return opened ? [dialog] : [];
+      }
+    },
+    executeScriptInTabAsync: async (_id, fn, args) => fn(...args)
+  });
+  vm.runInContext(section(background, 'async function conductEpguRegistryInTab(', 'async function collectEpguRegistryRowsInTab('), context);
+  const result = await context.conductEpguRegistryInTab(1, {
+    baseHost: 'example.test', registryId: '23593', fileName: 'registry.xml',
+    typeName: 'Тип', expectedStatusNames: ['Ошибка проведения']
+  });
+  assert.equal(result.registryId, '23593');
+  assert.equal(confirms, 1);
+  assert.equal(closed, true);
+});
+
 async function scan(reply, cache, progress) {
   const context = vm.createContext({ URL, window: { location: { hostname: 'example.test', origin: 'https://example.test' } },
     fetch: async (url) => { const data = await reply(new URL(url)); return { ok: true, text: async () => JSON.stringify(data), json: async () => data }; },
