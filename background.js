@@ -745,17 +745,34 @@ async function conductEpguRegistryInTab(tabId, requestData) {
             const { grid, idFilter } = await waitFor(() => {
                 const grid = document.getElementById('list');
                 const idFilter = document.querySelector('#gs_list_Id, #gs_Id');
-                return grid && typeof grid.triggerToolbar === 'function' && idFilter instanceof HTMLInputElement
+                return grid?.grid?.hDiv && !grid.grid.hDiv.loading &&
+                    typeof window.jQuery === 'function' && idFilter instanceof HTMLInputElement
                     ? { grid, idFilter } : null;
             }, 20000, 'Не удалось открыть фильтр ID в журнале реестров.');
-            idFilter.value = payload.registryId;
-            grid.triggerToolbar();
+            const gridEvents = window.jQuery(grid);
+            let searchCompleted = false;
+            const onSearchComplete = () => { searchCompleted = true; };
+            gridEvents.on('jqGridLoadComplete.epguRegistryConduct', onSearchComplete);
+            try {
+                idFilter.focus();
+                idFilter.value = payload.registryId;
+                idFilter.dispatchEvent(new Event('input', { bubbles: true }));
+                idFilter.dispatchEvent(new Event('change', { bubbles: true }));
+                const enterKey = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true };
+                for (const eventType of ['keydown', 'keypress', 'keyup']) {
+                    idFilter.dispatchEvent(new KeyboardEvent(eventType, enterKey));
+                }
+                await waitFor(
+                    () => searchCompleted && !grid.grid.hDiv.loading,
+                    30000,
+                    `Пирамида не завершила поиск реестра № ${payload.registryId} по ID.`
+                );
+            } finally {
+                gridEvents.off('jqGridLoadComplete.epguRegistryConduct', onSearchComplete);
+            }
 
-            const targetRow = await waitFor(
-                findRegistryRow,
-                20000,
-                `Не найден реестр № ${payload.registryId} с указанным именем файла и типом.`
-            );
+            const targetRow = findRegistryRow();
+            if (!targetRow) throw new Error(`Не найден реестр № ${payload.registryId} с указанным именем файла и типом.`);
             const expectedStatuses = new Set(payload.expectedStatusNames.map(normalizeKey));
             const statusName = getCellText(targetRow, 'StatusName');
             if (expectedStatuses.size && !expectedStatuses.has(normalizeKey(statusName))) {

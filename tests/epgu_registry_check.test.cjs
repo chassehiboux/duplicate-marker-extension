@@ -14,16 +14,31 @@ test('conducts only the registry found by ID and waits for its own confirmation 
   class Input extends Element {}
   const filter = new Input();
   const checkbox = new Input();
-  checkbox.click = () => { checkbox.checked = true; };
+  checkbox.click = () => {
+    assert.equal(grid.grid.hDiv.loading, false);
+    assert.equal(searchCompleted, true);
+    checkbox.checked = true;
+  };
   const values = { Id: '23593', FileName: 'registry.xml', TypeName: 'Тип', StatusName: 'Ошибка проведения' };
   const row = new Element();
   row.querySelector = selector => selector.startsWith('input') ? checkbox
     : { textContent: values[selector.match(/list_(\w+)/)[1]] };
-  let filtered = false;
-  const grid = { triggerToolbar() {
+  const grid = { grid: { hDiv: { loading: false } } };
+  const inputEvents = [];
+  let searchCompleted = false;
+  let onSearchComplete;
+  filter.focus = () => {};
+  filter.dispatchEvent = (event) => {
+    inputEvents.push(event.type);
+    if (event.type !== 'keypress') return;
     assert.equal(filter.value, '23593');
-    filtered = true;
-  } };
+    assert.equal(event.key, 'Enter');
+    assert.equal(event.which, 13);
+    grid.grid.hDiv.loading = true;
+  };
+  class PageEvent {
+    constructor(type, options) { Object.assign(this, options, { type }); }
+  }
   const origin = 'https://example.test';
   const processUrl = id => `${origin}/ovzid/fsspreestr/process?Id=${id}`;
   let opened = false;
@@ -52,17 +67,40 @@ test('conducts only the registry found by ID and waits for its own confirmation 
   toolbar.textContent = 'Проведение реестра';
   toolbar.click = () => { opened = true; };
   const context = vm.createContext({
-    URL, setTimeout: callback => callback(), HTMLElement: Element, HTMLInputElement: Input, HTMLButtonElement: Element,
+    URL, Event: PageEvent, KeyboardEvent: PageEvent,
+    setTimeout: callback => {
+      if (grid.grid.hDiv.loading) {
+        if (searchCompleted) {
+          grid.grid.hDiv.loading = false;
+        } else {
+          searchCompleted = true;
+          onSearchComplete();
+        }
+      }
+      callback();
+    },
+    HTMLElement: Element, HTMLInputElement: Input, HTMLButtonElement: Element,
     window: {
       location: { hostname: 'example.test', origin, href: origin + '/ovzid/fsspreestr' },
-      getComputedStyle: () => ({ display: 'block', visibility: 'visible' })
+      getComputedStyle: () => ({ display: 'block', visibility: 'visible' }),
+      jQuery: () => ({
+        on(event, handler) {
+          assert.equal(event, 'jqGridLoadComplete.epguRegistryConduct');
+          onSearchComplete = handler;
+        },
+        off(event, handler) {
+          assert.equal(event, 'jqGridLoadComplete.epguRegistryConduct');
+          assert.equal(onSearchComplete, handler);
+          onSearchComplete = undefined;
+        }
+      })
     },
     document: {
       getElementById: () => grid,
       querySelector: () => filter,
       querySelectorAll(selector) {
         if (selector.includes(':checked')) return checkbox.checked ? [checkbox] : [];
-        if (selector.startsWith('#list')) return filtered ? [row] : [];
+        if (selector.startsWith('#list')) return [row];
         if (selector.startsWith('button')) return [toolbar];
         return opened ? [dialog] : [];
       }
@@ -75,6 +113,8 @@ test('conducts only the registry found by ID and waits for its own confirmation 
     typeName: 'Тип', expectedStatusNames: ['Ошибка проведения']
   });
   assert.equal(result.registryId, '23593');
+  assert.deepEqual(inputEvents, ['input', 'change', 'keydown', 'keypress', 'keyup']);
+  assert.equal(onSearchComplete, undefined);
   assert.equal(confirms, 1);
   assert.equal(closed, true);
 });
