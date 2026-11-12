@@ -1065,6 +1065,7 @@ async function runEpguRegistryScan(sourceTab, scanRequest) {
     let workerTabId = null;
     let restoreCompleted = false;
     let scanError = null;
+    let cleanupWarning = '';
     const collectedRows = [];
     const detailCache = new Map();
 
@@ -1153,21 +1154,21 @@ async function runEpguRegistryScan(sourceTab, scanRequest) {
                 });
                 await navigateEpguRegistryWorkerTab(workerTabId, scanRequest.restoreUrl, scanRequest.restoreDepid);
                 restoreCompleted = true;
-            } catch (error) {
-                if (!scanError) scanError = new Error(`RESTORE_FAILED:${error && error.message ? error.message : error}`);
+            } catch {
+                cleanupWarning = 'Не удалось подтвердить возврат исходного департамента. Служебная вкладка оставлена открытой.';
             }
 
             if (restoreCompleted) {
                 try {
                     await removeTabAsync(workerTabId);
-                } catch (error) {
-                    if (!scanError) scanError = error;
+                } catch {
+                    cleanupWarning = 'Не удалось закрыть служебную вкладку.';
                 }
             } else {
                 try {
                     await updateTabAsync(workerTabId, { active: true });
                 } catch (error) {
-                    // The source response below still explains that manual restoration is required.
+                    // The cleanup warning still explains that the department was not restored.
                 }
             }
         } else {
@@ -1183,14 +1184,15 @@ async function runEpguRegistryScan(sourceTab, scanRequest) {
         }
     }
 
-    if (!restoreCompleted) {
-        throw new Error('Не удалось подтвердить возврат исходного департамента. Служебная вкладка оставлена открытой.');
+    if (scanError) {
+        if (cleanupWarning) throw new Error(`${scanError.message} ${cleanupWarning}`);
+        throw scanError;
     }
-    if (scanError) throw scanError;
 
     return {
         rows: collectedRows,
-        departmentCount: scanRequest.departments.length
+        departmentCount: scanRequest.departments.length,
+        cleanupWarning
     };
 }
 
@@ -3871,7 +3873,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                     sendResponse({
                         success: true,
                         rows: result.rows,
-                        departmentCount: result.departmentCount
+                        departmentCount: result.departmentCount,
+                        cleanupWarning: result.cleanupWarning
                     });
                 } catch (error) {
                     sendResponse({

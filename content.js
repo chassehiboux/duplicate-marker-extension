@@ -13936,6 +13936,9 @@
       );
       const saved = await saveEpguRegistryCheckResultForCurrentBase(cacheResult, scanContext.checkDateKey);
       if (!saved) throw new Error('Не удалось сохранить результат проверки в браузере.');
+      if (response.cleanupWarning) {
+        epguRegistryCheckNotice = `Результаты проверки сохранены. ${response.cleanupWarning}`;
+      }
     } catch (error) {
       epguRegistryCheckNotice = error && error.message
         ? error.message
