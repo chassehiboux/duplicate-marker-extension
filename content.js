@@ -12380,21 +12380,12 @@
       return { label: 'Реестры не созданы', color: EPGU_REQUESTS_COLOR_RED, count: 0, checked: true };
     }
 
-    const problem = source.some((registry) => registry.hasCaseSearch)
-      ? 'Требуется перепроведение (поиск дела произведен)'
-      : source.some((registry) => registry.hasUnknown) ? 'Требуется перепроведение (неизвестно)' : '';
-    if (problem) return { label: problem, color: source.some((registry) => registry.hasCaseSearch)
-      ? EPGU_REQUESTS_COLOR_RED : EPGU_REQUESTS_COLOR_YELLOW, count: source.length, checked: true };
-
-    const positiveStatuses = new Set([
-      'проведен',
-      'проведено',
-      'проведен (нет данных)',
-      'проведено (нет данных)'
-    ]);
+    const noDataStatuses = new Set(['проведен (нет данных)', 'проведено (нет данных)']);
+    const positiveStatuses = new Set(['проведен', 'проведено', ...noDataStatuses]);
     const pendingStatuses = new Set(['не проведен', 'не проведено']);
     let hasPending = false;
     let hasError = false;
+    let allWithoutData = true;
 
     source.forEach((registry) => {
       const statuses = Array.isArray(registry && registry.statusNames) && registry.statusNames.length
@@ -12402,10 +12393,26 @@
         : [''];
       statuses.forEach((statusName) => {
         const key = normalizeEpguRegistryStatusKey(statusName);
+        if (!noDataStatuses.has(key)) allWithoutData = false;
         if (pendingStatuses.has(key)) hasPending = true;
         else if (!positiveStatuses.has(key)) hasError = true;
       });
     });
+
+    if (allWithoutData) {
+      return {
+        label: 'Ошибка: все реестры со статусом «Проведен (нет данных)»',
+        color: EPGU_REQUESTS_COLOR_RED,
+        count: source.length,
+        checked: true
+      };
+    }
+
+    const problem = source.some((registry) => registry.hasCaseSearch)
+      ? 'Требуется перепроведение (поиск дела произведен)'
+      : source.some((registry) => registry.hasUnknown) ? 'Требуется перепроведение (неизвестно)' : '';
+    if (problem) return { label: problem, color: source.some((registry) => registry.hasCaseSearch)
+      ? EPGU_REQUESTS_COLOR_RED : EPGU_REQUESTS_COLOR_YELLOW, count: source.length, checked: true };
 
     if (hasPending && hasError) {
       return { label: 'Идет проведение, есть ошибки', color: EPGU_REQUESTS_COLOR_YELLOW, count: source.length, checked: true };
