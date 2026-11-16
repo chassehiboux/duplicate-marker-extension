@@ -12196,11 +12196,14 @@
   }
 
   function createEmptyEpguRegistryCheckCache() {
-    return { dates: {} };
+    return { dates: {}, volumeByBase: {} };
   }
 
   function normalizeEpguRegistryCheckCache(raw) {
     const normalized = createEmptyEpguRegistryCheckCache();
+    if (raw?.volumeByBase && typeof raw.volumeByBase === 'object') {
+      normalized.volumeByBase = raw.volumeByBase;
+    }
     const range = getEpguSummaryDateRange();
     const minimum = getEpguDateComparableKey(range.minDateKey);
     const maximum = getEpguDateComparableKey(range.maxDateKey);
@@ -12236,7 +12239,6 @@
       const stored = await chromeStorageGet([EPGU_REGISTRY_CHECK_CACHE_STORAGE_KEY]);
       const raw = stored && stored[EPGU_REGISTRY_CHECK_CACHE_STORAGE_KEY];
       epguRegistryCheckCache = normalizeEpguRegistryCheckCache(raw);
-      await chromeLocalStorageSet({ [EPGU_REGISTRY_CHECK_CACHE_STORAGE_KEY]: epguRegistryCheckCache });
       return epguRegistryCheckCache;
     })();
 
@@ -12258,20 +12260,32 @@
 
   async function saveEpguRegistryCheckResultForCurrentBase(result, dateKey = getEpguSummarySelectedDateKey()) {
     const normalizedDateKey = normalizeEpguSummarySelectedDateKey(dateKey);
-    const currentCache = await loadEpguRegistryCheckCache();
     const host = normalizeDepartmentContainerHost(window.location.hostname);
-    const nextCache = { dates: { ...currentCache.dates } };
-    const currentDay = nextCache.dates[normalizedDateKey];
-    nextCache.dates[normalizedDateKey] = {
-      bases: {
-        ...(currentDay && currentDay.bases || {}),
-        [host]: result
+    const today = getEpguTodayDateKey();
+    const retainedDates = Array.from({ length: EPGU_REQUESTS_SUMMARY_DAYS_BACK + 1 }, (_, offset) => (
+      shiftEpguDateKey(today, -offset)
+    ));
+    const response = await sendRuntimeMessage({
+      action: 'EPGU_REGISTRY_SAVE_DAY',
+      data: {
+        host,
+        dateKey: normalizedDateKey,
+        retainedDates,
+        result: retainedDates.includes(normalizedDateKey) ? result : null,
+        dailyVolume: collectEpguDailyRegistryVolume(result)
       }
-    };
-    const saved = isEpguSummaryHistoricalDate(normalizedDateKey) ||
-      await chromeLocalStorageSet({ [EPGU_REGISTRY_CHECK_CACHE_STORAGE_KEY]: normalizeEpguRegistryCheckCache(nextCache) });
-    if (saved) epguRegistryCheckCache = nextCache;
-    return saved;
+    });
+    if (!response?.success) return false;
+
+    const historicalDays = Object.fromEntries(Object.entries(epguRegistryCheckCache?.dates || {})
+      .filter(([key]) => isEpguSummaryHistoricalDate(key)));
+    epguRegistryCheckCache = normalizeEpguRegistryCheckCache(response.cache);
+    epguRegistryCheckCache.dates = { ...historicalDays, ...epguRegistryCheckCache.dates };
+    if (!retainedDates.includes(normalizedDateKey)) {
+      const day = epguRegistryCheckCache.dates[normalizedDateKey];
+      epguRegistryCheckCache.dates[normalizedDateKey] = { bases: { ...day?.bases, [host]: result } };
+    }
+    return true;
   }
 
   function aggregateEpguRegistryScanRows(rows, departmentCount) {
@@ -12293,6 +12307,7 @@
           typeName,
           hasUnknown: false,
           hasCaseSearch: false,
+          rowCount: null,
           claimantKeys: new Set(),
           statusNames: new Set(),
           departmentNames: new Set(),
@@ -12303,6 +12318,9 @@
       const item = grouped.get(groupKey);
       item.hasUnknown ||= raw.hasUnknown === true;
       item.hasCaseSearch ||= raw.hasCaseSearch === true;
+      if (hasEpguRegistryRowCount(raw.rowCount)) {
+        item.rowCount = Math.max(item.rowCount ?? 0, raw.rowCount);
+      }
       if (!item.fileName && fileName) item.fileName = fileName;
       if (!item.typeName && typeName) item.typeName = typeName;
       claimantKeys.forEach((key) => item.claimantKeys.add(key));
@@ -12331,6 +12349,7 @@
       typeName: item.typeName,
       hasUnknown: item.hasUnknown,
       hasCaseSearch: item.hasCaseSearch,
+      rowCount: item.rowCount,
       claimantKeys: Array.from(item.claimantKeys).sort((left, right) => left.localeCompare(right, 'ru')),
       statusNames: Array.from(item.statusNames).sort((left, right) => left.localeCompare(right, 'ru')),
       departmentNames: Array.from(item.departmentNames).sort((left, right) => left.localeCompare(right, 'ru')),
@@ -12380,8 +12399,6 @@
       return { label: 'Реестры не созданы', color: EPGU_REQUESTS_COLOR_RED, count: 0, checked: true };
     }
 
-    const noDataStatuses = new Set(['проведен (нет данных)', 'проведено (нет данных)']);
-    const positiveStatuses = new Set(['проведен', 'проведено', ...noDataStatuses]);
     const pendingStatuses = new Set(['не проведен', 'не проведено']);
     let hasPending = false;
     let hasError = false;
@@ -12393,9 +12410,9 @@
         : [''];
       statuses.forEach((statusName) => {
         const key = normalizeEpguRegistryStatusKey(statusName);
-        if (!noDataStatuses.has(key)) allWithoutData = false;
+        if (!isEpguRegistryNoDataStatus(key)) allWithoutData = false;
         if (pendingStatuses.has(key)) hasPending = true;
-        else if (!positiveStatuses.has(key)) hasError = true;
+        else if (!isPositiveEpguRegistryStatusName(key)) hasError = true;
       });
     });
 
@@ -12453,12 +12470,87 @@
 
   function isPositiveEpguRegistryStatusName(statusName) {
     const key = normalizeEpguRegistryStatusKey(statusName);
-    return [
-      'проведен',
-      'проведено',
-      'проведен (нет данных)',
-      'проведено (нет данных)'
-    ].includes(key);
+    return isEpguRegistryConductedStatus(key) || isEpguRegistryNoDataStatus(key);
+  }
+
+  function isEpguRegistryConductedStatus(key) {
+    return key === 'проведен' || key === 'проведено';
+  }
+
+  function isEpguRegistryNoDataStatus(key) {
+    return key === 'проведен (нет данных)' || key === 'проведено (нет данных)';
+  }
+
+  function hasEpguRegistryRowCount(value) {
+    return Number.isSafeInteger(value) && value >= 0;
+  }
+
+  function getEpguRegistryVolume(registries) {
+    const volume = { registryCount: 0, conductedCount: 0, rowCount: 0 };
+    for (const registry of registries) {
+      const statuses = (registry.statusNames || []).map(normalizeEpguRegistryStatusKey);
+      if (!statuses.some((key) => key && !isEpguRegistryNoDataStatus(key))) continue;
+      volume.registryCount += 1;
+      if (statuses.some(isEpguRegistryConductedStatus)) volume.conductedCount += 1;
+      if (!hasEpguRegistryRowCount(registry.rowCount)) volume.rowCount = null;
+      else if (volume.rowCount !== null) volume.rowCount += registry.rowCount;
+    }
+    return volume;
+  }
+
+  function collectEpguDailyRegistryVolume(result) {
+    if (!result.registries.every((registry) => hasEpguRegistryRowCount(registry.rowCount))) return null;
+    const claimantNames = new Set(result.registries.flatMap((registry) => registry.claimantKeys));
+    return Object.fromEntries(Array.from(claimantNames, (name) => {
+      const key = normalizeEpguRegistryStatusKey(canonicalizeEpguRegistryClaimant(name));
+      const { conductedCount, rowCount } = getEpguRegistryVolume(getEpguClaimantRegistries(result, name));
+      return [key, { conductedCount, rowCount }];
+    }));
+  }
+
+  function getEpguRegistryVolumeAverage(claimantName, selectedDateKey) {
+    const host = normalizeDepartmentContainerHost(window.location.hostname);
+    const days = Object.entries(epguRegistryCheckCache?.volumeByBase?.[host] || {})
+      .filter(([dateKey]) => dateKey !== selectedDateKey);
+    if (!days.length) return null;
+
+    const key = normalizeEpguRegistryStatusKey(canonicalizeEpguRegistryClaimant(claimantName));
+    let conductedCount = 0;
+    let rowCount = 0;
+    for (const [, claimants] of days) {
+      if (!Object.hasOwn(claimants, key)) continue;
+      conductedCount += claimants[key].conductedCount;
+      rowCount += claimants[key].rowCount;
+    }
+    return { conductedCount: conductedCount / days.length, rowCount: rowCount / days.length, days: days.length };
+  }
+
+  function createEpguRegistryVolumeSummary(registries, hasCheckResult, average) {
+    const summary = document.createElement('div');
+    summary.className = 'dup-epgu-summary-summary-message';
+    const formatCount = (value) => value === null ? '—' : value.toLocaleString('ru-RU', { maximumFractionDigits: 1 });
+    const volume = hasCheckResult ? getEpguRegistryVolume(registries) : null;
+    const totals = document.createElement('div');
+    totals.textContent = `Реестров с данными: ${formatCount(volume?.registryCount ?? null)} · Строк: ${formatCount(volume?.rowCount ?? null)}`;
+    summary.appendChild(totals);
+    if (!average) return summary;
+
+    const baseline = document.createElement('div');
+    baseline.textContent = `Среднее за ${average.days} дн.: проведено ${formatCount(average.conductedCount)} · строк ${formatCount(average.rowCount)}`;
+    summary.appendChild(baseline);
+    if (!volume) return summary;
+
+    const lowVolume = [];
+    if (volume.rowCount !== null && volume.rowCount < average.rowCount / 2) lowVolume.push('строк');
+    if (volume.conductedCount < average.conductedCount / 2) lowVolume.push('проведённых реестров');
+    if (lowVolume.length) {
+      summary.appendChild(createEpguSummaryBadge(
+        `Возможная аномалия: ${lowVolume.join(' и ')} меньше половины среднего`,
+        'dup-epgu-summary-status',
+        EPGU_REQUESTS_COLOR_YELLOW
+      ));
+    }
+    return summary;
   }
 
   function getEpguRegistryDepartmentsForRecheck(scanContext) {
@@ -12494,6 +12586,7 @@
               typeName: registry.typeName || '',
               claimantName,
               statusName,
+              rowCount: registry.rowCount,
               department: entry.name || '',
               depid
             });
@@ -12607,6 +12700,7 @@
     }
 
     targetRegistry.departmentEntries = departmentEntries;
+    if (hasEpguRegistryRowCount(response.rowCount)) targetRegistry.rowCount = response.rowCount;
     targetRegistry.hasUnknown = response.hasUnknown === true;
     targetRegistry.hasCaseSearch = response.hasCaseSearch === true;
     targetRegistry.statusNames = departmentEntries.length
@@ -12702,12 +12796,12 @@
     table.className = 'dup-epgu-registry-table';
     const thead = document.createElement('thead');
     const headerRow = document.createElement('tr');
-    ['Статус', 'Департамент', 'Тип реестра', 'Имя файла', ''].forEach((label, index) => {
+    ['Статус', 'Департамент', 'Тип реестра', 'Имя файла', 'Строк', ''].forEach((label, index) => {
       const cell = document.createElement('th');
       cell.scope = 'col';
       cell.textContent = label;
       if (index === 1) cell.className = 'dup-epgu-registry-department';
-      if (index === 4) {
+      if (index === 5) {
         cell.className = 'dup-epgu-registry-action-cell';
         cell.setAttribute('aria-label', 'Проведение реестра');
       }
@@ -12783,7 +12877,11 @@
       });
       actionCell.appendChild(conductButton);
 
-      row.append(statusCell, departmentCell, typeCell, fileCell, actionCell);
+      const rowCountCell = document.createElement('td');
+      rowCountCell.textContent = hasEpguRegistryRowCount(registry.rowCount)
+        ? registry.rowCount.toLocaleString('ru-RU')
+        : '—';
+      row.append(statusCell, departmentCell, typeCell, fileCell, rowCountCell, actionCell);
       tbody.appendChild(row);
     });
     table.append(thead, tbody);
@@ -14277,7 +14375,12 @@
       );
 
       side.appendChild(registryStatus);
-      row.append(main, side);
+      const volumeSummary = createEpguRegistryVolumeSummary(
+        claimantRegistries,
+        !!registryCheckResult,
+        getEpguRegistryVolumeAverage(item.claimantKey, selectedDateKey)
+      );
+      row.append(main, volumeSummary, side);
       if (registryCheckResult) {
         const details = createEpguRegistryDetails(claimantRegistries, item.claimantKey);
         const toggle = document.createElement('span');

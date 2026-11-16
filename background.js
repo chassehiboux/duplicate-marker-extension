@@ -956,6 +956,7 @@ async function collectEpguRegistryRowsInTab(tabId, requestData, detailCache = ne
                     }
                 }
                 if (received !== expected) throw new Error('INCOMPLETE_DETAIL_ROWS');
+                row.rowCount = received;
                 row.hasUnknown = statuses.has('неизвестно');
                 row.hasCaseSearch = statuses.has('поиск дела произведен');
             }
@@ -993,7 +994,12 @@ async function collectEpguRegistryRowsInTab(tabId, requestData, detailCache = ne
                         if (!checked || checked.success !== true || !checked.rows || checked.rows.length !== 1) {
                             throw new Error(checked && checked.error ? checked.error : 'REGISTRY_DETAILS_UNAVAILABLE');
                         }
-                        return { hasUnknown: checked.rows[0].hasUnknown, hasCaseSearch: checked.rows[0].hasCaseSearch };
+                        const [details] = checked.rows;
+                        return {
+                            rowCount: details.rowCount,
+                            hasUnknown: details.hasUnknown,
+                            hasCaseSearch: details.hasCaseSearch
+                        };
                     }).catch((error) => {
                         detailCache.delete(key);
                         throw error;
@@ -1044,6 +1050,39 @@ async function navigateEpguRegistryWorkerTab(tabId, targetUrl, expectedDepid) {
         }
     }
     throw lastError || new Error('DEPARTMENT_NAVIGATION_FAILED');
+}
+
+let epguRegistrySaveQueue = Promise.resolve();
+
+function saveEpguRegistryDay({ host, dateKey, retainedDates, result, dailyVolume }) {
+    const storageKey = 'dup_epgu_registry_check_cache_v1';
+    const save = epguRegistrySaveQueue.then(async () => {
+        const stored = await chromeStorageGetAsync([storageKey]);
+        const previous = stored[storageKey] || {};
+        const dates = Object.fromEntries(Object.entries(previous.dates || {})
+            .filter(([key]) => retainedDates.includes(key)));
+        if (retainedDates.includes(previous.dateKey) && previous.bases && !dates[previous.dateKey]) {
+            dates[previous.dateKey] = { bases: previous.bases };
+        }
+        if (retainedDates.includes(dateKey)) {
+            dates[dateKey] = { bases: { ...dates[dateKey]?.bases, [host]: result } };
+        }
+        const volumeByBase = { ...previous.volumeByBase };
+        if (dailyVolume) {
+            volumeByBase[host] = { ...volumeByBase[host], [dateKey]: dailyVolume };
+        }
+        const cache = { dates, volumeByBase };
+        await new Promise((resolve, reject) => {
+            chrome.storage.local.set({ [storageKey]: cache }, () => {
+                const error = chrome.runtime.lastError;
+                if (error) reject(new Error(error.message));
+                else resolve();
+            });
+        });
+        return cache;
+    });
+    epguRegistrySaveQueue = save.catch(() => {});
+    return save;
 }
 
 async function runEpguRegistryScan(sourceTab, scanRequest) {
@@ -1236,6 +1275,7 @@ async function runEpguRegistryConduct(sourceTab, conductRequest) {
         const checkedRegistry = checkedRows.find((row) => row.registryId === conductRequest.registryId);
         if (!checkedRegistry?.statusName) throw new Error('После проведения не удалось прочитать статус реестра. Повторите проверку.');
         conductResult.statusName = checkedRegistry.statusName;
+        conductResult.rowCount = checkedRegistry.rowCount;
         conductResult.hasUnknown = checkedRegistry.hasUnknown;
         conductResult.hasCaseSearch = checkedRegistry.hasCaseSearch;
     } catch (error) {
@@ -3855,6 +3895,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             return true;
         }
 
+        case 'EPGU_REGISTRY_SAVE_DAY': {
+            saveEpguRegistryDay(request.data)
+                .then((cache) => sendResponse({ success: true, cache }))
+                .catch(() => sendResponse({ success: false }));
+            return true;
+        }
+
         case 'EPGU_REGISTRY_SCAN_START': {
             const sourceTab = sender && sender.tab ? sender.tab : null;
             const scanRequest = normalizeEpguRegistryScanRequest(request && request.data);
@@ -3905,6 +3952,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                         success: true,
                         registryId: result.registryId,
                         statusName: result.statusName,
+                        rowCount: result.rowCount,
                         message: result.message
                     });
                 } catch (error) {
