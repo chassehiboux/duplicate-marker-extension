@@ -12512,17 +12512,23 @@
     const host = normalizeDepartmentContainerHost(window.location.hostname);
     const days = Object.entries(epguRegistryCheckCache?.volumeByBase?.[host] || {})
       .filter(([dateKey]) => dateKey !== selectedDateKey);
-    if (!days.length) return null;
 
     const key = normalizeEpguRegistryStatusKey(canonicalizeEpguRegistryClaimant(claimantName));
     let conductedCount = 0;
     let rowCount = 0;
+    let daysWithRegistries = 0;
     for (const [, claimants] of days) {
       if (!Object.hasOwn(claimants, key)) continue;
+      daysWithRegistries += 1;
       conductedCount += claimants[key].conductedCount;
       rowCount += claimants[key].rowCount;
     }
-    return { conductedCount: conductedCount / days.length, rowCount: rowCount / days.length, days: days.length };
+    if (!daysWithRegistries) return null;
+    return {
+      conductedCount: conductedCount / daysWithRegistries,
+      rowCount: rowCount / daysWithRegistries,
+      days: daysWithRegistries
+    };
   }
 
   function createEpguRegistryVolumeSummary(registries, hasCheckResult, average) {

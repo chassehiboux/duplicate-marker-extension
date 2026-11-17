@@ -775,10 +775,9 @@ body:has(.open > .dropdown-menu) #pyramid-stage-timer-abort {
 }
 
 .dup-epgu-summary-item {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) 290px;
     align-items: flex-start;
-    justify-content: space-between;
     gap: 12px;
     padding: 10px 12px;
     border: 1px solid rgba(39, 64, 79, 0.14);
@@ -787,7 +786,6 @@ body:has(.open > .dropdown-menu) #pyramid-stage-timer-abort {
 }
 
 .dup-epgu-summary-main {
-    flex: 1 1 auto;
     min-width: 0;
     display: grid;
     gap: 6px;
@@ -842,7 +840,7 @@ body:has(.open > .dropdown-menu) #pyramid-stage-timer-abort {
 }
 
 .dup-epgu-summary-side {
-    flex: none;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     align-items: flex-start;
@@ -863,6 +861,8 @@ body:has(.open > .dropdown-menu) #pyramid-stage-timer-abort {
     align-items: center;
     justify-content: center;
     min-height: 30px;
+    max-width: 100%;
+    box-sizing: border-box;
     padding: 0 10px;
     border: 1px solid transparent;
     border-radius: 999px;
@@ -870,6 +870,7 @@ body:has(.open > .dropdown-menu) #pyramid-stage-timer-abort {
     font-weight: 700;
     color: #10202a;
     text-align: center;
+    overflow-wrap: anywhere;
 }
 
 .dup-epgu-registry-summary-status {
@@ -881,7 +882,8 @@ body:has(.open > .dropdown-menu) #pyramid-stage-timer-abort {
 }
 
 .dup-epgu-registry-details {
-    flex: 1 0 100%;
+    grid-column: 1 / -1;
+    min-width: 0;
     width: 100%;
     padding-top: 8px;
     border-top: 1px solid rgba(39, 64, 79, 0.12);
@@ -1364,7 +1366,10 @@ body:has(.open > .dropdown-menu) #pyramid-stage-timer-abort {
         padding: 0 6px !important;
     }
 
-    .dup-epgu-summary-item,
+    .dup-epgu-summary-item {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
     .dup-epgu-summary-side,
     .dup-epgu-summary-claimant,
     .dup-epgu-summary-actions,
