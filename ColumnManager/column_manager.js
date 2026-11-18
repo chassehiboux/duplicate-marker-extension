@@ -8,13 +8,12 @@
   // Ключ уникален для каждой страницы (по пути URL)
   const PAGE_ID = window.location.pathname; 
   const STORAGE_KEY = `jqgrid_settings_${PAGE_ID}`;
+  const IS_GLOBAL_SEARCH = /^\/bus\/globalsearch\/?$/i.test(PAGE_ID);
+  const EDOC_CELL_SELECTOR = '.ui-jqgrid-btable tr.jqgrow > td[aria-describedby^="list_"][aria-describedby$="_EDocID"]';
 
   const HIDDEN_CLASS = 'jqgrid-ext-force-hidden';
   const VISIBLE_CLASS = 'jqgrid-ext-force-visible';
-  const COMPACT_WIDTH_PRESETS = {
-    list_DebtID: 90,
-    list_EDocID: 90
-  };
+  const RESIZABLE_HEADER_SELECTOR = '.ui-jqgrid-htable .ui-th-column[id^="list_"]';
 
   // Столбцы, которые ВСЕГДА в списке (даже если скрыты сайтом)
   const FORCE_INCLUDE_IDS = [
@@ -38,8 +37,8 @@
     hiddenColumns: [],
     columnWidths: {}
   };
-  let pendingResizeHeader = null;
-  const widthCaptureTimers = new Map();
+  let activeResize = null;
+  const originalWidths = new WeakMap();
 
   // --- 1. CSS СТИЛИ (UI + ЛОГИКА) ---
   const style = document.createElement('style');
@@ -47,6 +46,15 @@
     /* --- Логика скрытия/показа --- */
     .${HIDDEN_CLASS} { display: none !important; }
     .${VISIBLE_CLASS} { display: table-cell !important; }
+
+    td:has(> .jq-ext-edoc-link) { position: relative; }
+    .jq-ext-edoc-link { text-decoration: underline; }
+    .jq-ext-edoc-link::after { content: ""; position: absolute; inset: 0; }
+    html.dup-ext-screenshot-mode .jq-ext-edoc-link {
+      color: inherit !important;
+      text-decoration: none !important;
+      pointer-events: none;
+    }
 
     /* --- Стили UI (Кнопка и Модалка) --- */
     #jqgrid-manager-btn {
@@ -101,6 +109,8 @@
     }
     input:checked + .jq-ext-slider { background-color: #2196F3; }
     input:checked + .jq-ext-slider:before { transform: translateX(18px); }
+    .jq-ext-reset-widths { align-self: flex-start; margin-bottom: 10px; }
+    html.jq-ext-resizing, html.jq-ext-resizing * { cursor: col-resize !important; user-select: none !important; }
 
     /* Список столбцов */
     .jq-ext-list { display: flex; flex-direction: column; gap: 5px; }
@@ -116,6 +126,24 @@
 
 
   // --- 2. ЛОГИКА РАБОТЫ С ТАБЛИЦЕЙ (CORE) ---
+
+  function linkGlobalSearchEDocCells() {
+    if (!IS_GLOBAL_SEARCH) return;
+
+    document.querySelectorAll(EDOC_CELL_SELECTOR).forEach(cell => {
+      const id = cell.textContent.trim();
+      if (!/^\d+$/.test(id) || cell.querySelector('a')) return;
+
+      const link = document.createElement('a');
+      link.className = 'jq-ext-edoc-link';
+      link.href = `/ovzid/fullcard/${id}`;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      link.textContent = id;
+      link.addEventListener('click', event => event.stopPropagation());
+      cell.replaceChildren(link);
+    });
+  }
 
   function isColumnBlacklisted(th) {
     const id = th.id;
@@ -141,7 +169,7 @@
   }
 
   function applyColumnState() {
-    const allColumnThs = document.querySelectorAll('.ui-jqgrid-htable .ui-th-column[id^="list_"]');
+    const allColumnThs = document.querySelectorAll(RESIZABLE_HEADER_SELECTOR);
     
     allColumnThs.forEach(th => {
       const columnId = th.id;
@@ -154,19 +182,22 @@
 
       const shouldBeHidden = state.hiddenColumns.includes(columnId);
       applyClassesForColumn(columnId, th, shouldBeHidden);
-      applyWidthForColumn(columnId, th, shouldBeHidden);
+      if (th !== activeResize?.header) {
+        applyColumnWidth(th, state.columnWidths[columnId]);
+      }
     });
   }
 
   function cleanAllClassesForColumn(columnId, thElement) {
     removeClasses(thElement);
-    handleFirstRow(thElement.cellIndex, false, false);
+    removeClasses(getFirstRowCell(thElement));
     getManagedCellsForColumn(columnId, thElement).forEach(el => removeClasses(el));
+    applyColumnWidth(thElement);
   }
 
   function applyClassesForColumn(columnId, thElement, shouldBeHidden) {
     setClasses(thElement, shouldBeHidden);
-    handleFirstRow(thElement.cellIndex, true, shouldBeHidden);
+    setClasses(getFirstRowCell(thElement), shouldBeHidden);
     getManagedCellsForColumn(columnId, thElement).forEach(el => setClasses(el, shouldBeHidden));
   }
 
@@ -180,98 +211,84 @@
     });
   }
 
-  function getFirstRowCellByIndex(headerIndex) {
-    if (headerIndex === -1) return null;
-    return document.querySelector(`.ui-jqgrid-btable tr.jqgfirstrow > td:nth-child(${headerIndex + 1})`);
+  function getFirstRowCell(thElement) {
+    const gridRoot = thElement.closest('.ui-jqgrid');
+    const firstRow = gridRoot?.querySelector('.ui-jqgrid-btable tr.jqgfirstrow');
+    return firstRow?.cells[thElement.cellIndex];
   }
 
-  function getStoredColumnWidth(columnId) {
-    const width = Number(state.columnWidths?.[columnId]);
-    return Number.isFinite(width) && width > 0 ? width : null;
-  }
-
-  function resolveColumnWidth(columnId, shouldBeHidden) {
-    const storedWidth = getStoredColumnWidth(columnId);
-    if (storedWidth) return storedWidth;
-    if (!shouldBeHidden && Object.prototype.hasOwnProperty.call(COMPACT_WIDTH_PRESETS, columnId)) {
-      return COMPACT_WIDTH_PRESETS[columnId];
+  function applyColumnWidth(header, savedWidth) {
+    const width = Number(savedWidth);
+    const widthValue = Number.isFinite(width) && width > 0 ? `${width}px` : null;
+    for (const cell of [header, getFirstRowCell(header)]) {
+      if (!cell) continue;
+      const original = originalWidths.get(cell);
+      if (widthValue) {
+        if (!original) {
+          originalWidths.set(cell, {
+            value: cell.style.width,
+            priority: cell.style.getPropertyPriority('width')
+          });
+        }
+        cell.style.setProperty('width', widthValue, 'important');
+      } else if (original) {
+        cell.style.setProperty('width', original.value, original.priority);
+        originalWidths.delete(cell);
+      }
     }
-    return null;
-  }
-
-  function shouldPersistColumnWidth(columnId) {
-    return Object.prototype.hasOwnProperty.call(COMPACT_WIDTH_PRESETS, columnId) || getStoredColumnWidth(columnId) !== null;
-  }
-
-  function setElementWidth(el, widthPx) {
-    if (!el) return;
-    const widthValue = `${widthPx}px`;
-    el.style.setProperty('width', widthValue, 'important');
-    el.style.setProperty('min-width', widthValue, 'important');
-    el.style.setProperty('max-width', widthValue, 'important');
-  }
-
-  function applyWidthToColumnElements(columnId, thElement, width) {
-    setElementWidth(thElement, width);
-    setElementWidth(getFirstRowCellByIndex(thElement.cellIndex), width);
-    getManagedCellsForColumn(columnId, thElement).forEach(el => setElementWidth(el, width));
-  }
-
-  function applyWidthForColumn(columnId, thElement, shouldBeHidden) {
-    const width = resolveColumnWidth(columnId, shouldBeHidden);
-    if (!width) return;
-
-    applyWidthToColumnElements(columnId, thElement, width);
-    requestAnimationFrame(() => {
-      if (!thElement?.isConnected) return;
-      applyWidthToColumnElements(columnId, thElement, width);
-    });
-  }
-
-  function captureColumnWidth(thElement) {
-    if (!thElement || !thElement.id || isColumnBlacklisted(thElement)) return;
-    const width = Math.round(thElement.getBoundingClientRect().width);
-    if (!Number.isFinite(width) || width <= 0) return;
-
-    if (!state.columnWidths) state.columnWidths = {};
-    if (state.columnWidths[thElement.id] === width) return;
-
-    state.columnWidths[thElement.id] = width;
-    saveState();
-  }
-
-  function scheduleColumnWidthCapture(thElement) {
-    if (!thElement?.id || !state.isEnabled || !shouldPersistColumnWidth(thElement.id)) return;
-
-    const columnId = thElement.id;
-    const existingTimer = widthCaptureTimers.get(columnId);
-    if (existingTimer) clearTimeout(existingTimer);
-
-    const timer = setTimeout(() => {
-      widthCaptureTimers.delete(columnId);
-      if (!thElement.isConnected) return;
-      captureColumnWidth(thElement);
-    }, 80);
-
-    widthCaptureTimers.set(columnId, timer);
   }
 
   function handleResizeStart(event) {
+    if (!state.isEnabled || event.button !== 0) return;
     const handle = event.target?.closest?.('.ui-jqgrid-resize');
     if (!handle) return;
 
-    const thElement = handle.closest('th[id^="list_"]');
-    if (!thElement || isColumnBlacklisted(thElement)) return;
+    const header = handle.closest(RESIZABLE_HEADER_SELECTOR);
+    if (!header || isColumnBlacklisted(header)) return;
+    const startWidth = Math.round(header.getBoundingClientRect().width);
+    if (!startWidth) return;
 
-    pendingResizeHeader = thElement;
+    // jqGrid рассчитывает перетаскивание от ширины в своей модели, которая может отличаться от видимой.
+    event.preventDefault();
+    event.stopPropagation();
+    activeResize = {
+      header,
+      startX: event.clientX,
+      startWidth,
+      width: startWidth,
+      direction: getComputedStyle(header).direction === 'rtl' ? -1 : 1
+    };
+    document.documentElement.classList.add('jq-ext-resizing');
+  }
+
+  function handleResizeMove(event) {
+    if (!activeResize) return;
+    const { header, startX, startWidth, direction } = activeResize;
+    const width = Math.max(Math.min(24, startWidth), startWidth + direction * (event.clientX - startX));
+    if (width === activeResize.width) return;
+    activeResize.width = width;
+    applyColumnWidth(header, width);
   }
 
   function handleResizeEnd() {
-    if (!pendingResizeHeader) return;
+    if (!activeResize) return;
+    const { header, width, startWidth } = activeResize;
+    activeResize = null;
+    document.documentElement.classList.remove('jq-ext-resizing');
 
-    const thElement = pendingResizeHeader;
-    pendingResizeHeader = null;
-    setTimeout(() => captureColumnWidth(thElement), 0);
+    if (width === startWidth) {
+      applyColumnWidth(header, state.columnWidths[header.id]);
+      return;
+    }
+    state.columnWidths[header.id] = width;
+    applyColumnState();
+    saveState();
+  }
+
+  function resetColumnWidths() {
+    state.columnWidths = {};
+    applyColumnState();
+    saveState();
   }
 
   function setClasses(el, hidden) {
@@ -290,16 +307,6 @@
     el.classList.remove(HIDDEN_CLASS);
     el.classList.remove(VISIBLE_CLASS);
   }
-
-  function handleFirstRow(headerIndex, active, shouldHide) {
-    if (headerIndex === -1) return;
-    const firstRowCell = document.querySelector(`.ui-jqgrid-btable tr.jqgfirstrow > td:nth-child(${headerIndex + 1})`);
-    if (firstRowCell) {
-        if (!active) removeClasses(firstRowCell);
-        else setClasses(firstRowCell, shouldHide);
-    }
-  }
-
 
   // --- 3. ИНТЕРФЕЙС (КНОПКА И МОДАЛКА) ---
 
@@ -342,6 +349,7 @@
                     <span class="jq-ext-slider"></span>
                 </label>
             </div>
+            <button type="button" class="btn btn-default btn-sm jq-ext-reset-widths">Сбросить ширину столбцов</button>
             <div id="jq-ext-columns-list" class="jq-ext-list">
                 <!-- Список будет здесь -->
                 <div style="text-align:center; color:#999;">Загрузка...</div>
@@ -367,6 +375,7 @@
     modalOverlay.addEventListener('click', (e) => {
         if (e.target === modalOverlay) modalOverlay.classList.remove('open');
     });
+    modalOverlay.querySelector('.jq-ext-reset-widths').addEventListener('click', resetColumnWidths);
 
     // Главный переключатель
     const masterToggle = document.getElementById('jq-ext-master-toggle');
@@ -398,7 +407,7 @@
     }
 
     // Собираем данные о столбцах
-    const allColumnThs = document.querySelectorAll('.ui-jqgrid-htable .ui-th-column[id^="list_"]');
+    const allColumnThs = document.querySelectorAll(RESIZABLE_HEADER_SELECTOR);
     const columns = [];
 
     allColumnThs.forEach(th => {
@@ -462,7 +471,7 @@
   function syncInitialStateFromDOM() {
     if (state.hiddenColumns.length > 0) return; // Уже есть настройки
 
-    const allColumnThs = document.querySelectorAll('.ui-jqgrid-htable .ui-th-column[id^="list_"]');
+    const allColumnThs = document.querySelectorAll(RESIZABLE_HEADER_SELECTOR);
     const newHidden = [];
 
     allColumnThs.forEach(th => {
@@ -533,9 +542,11 @@
   // Запуск при старте
   loadState();
   createUI();
+  linkGlobalSearchEDocCells();
 
   // Следим за изменениями DOM (чтобы держать таблицу в узде)
   const observer = new MutationObserver(() => {
+    linkGlobalSearchEDocCells();
     if (state.isEnabled) applyColumnState();
     
     // Повторная проверка кнопки, если сайт перерисовал шапку (SPA)
@@ -543,18 +554,9 @@
   });
   observer.observe(document.body, { childList: true, subtree: true });
 
-  const widthObserver = new MutationObserver(mutations => {
-    mutations.forEach(mutation => {
-      const thElement = mutation.target;
-      if (!(thElement instanceof HTMLElement)) return;
-      if (!thElement.matches('.ui-jqgrid-htable .ui-th-column[id^="list_"]')) return;
-      if (isColumnBlacklisted(thElement)) return;
-      scheduleColumnWidthCapture(thElement);
-    });
-  });
-  widthObserver.observe(document.body, { attributes: true, subtree: true, attributeFilter: ['style'] });
-
   document.addEventListener('mousedown', handleResizeStart, true);
+  document.addEventListener('mousemove', handleResizeMove, true);
   document.addEventListener('mouseup', handleResizeEnd, true);
+  window.addEventListener('blur', handleResizeEnd);
 
 })();
