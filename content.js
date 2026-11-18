@@ -46,13 +46,14 @@
   const STAGE_JUMP_MENU_ITEM_CLASS = 'dup-stage-jump-menu-item';
   const STAGE_JUMP_MENU_ACTION_ATTR = 'data-dup-stage-jump-action';
   const STAGE_JUMP_MENU_ACTION_SLOWSEARCH = 'to_slowsearch';
-  const STAGE_JUMP_MENU_ACTION_ALL_RECORDS = 'to_all_records';
+  const STAGE_JUMP_MENU_ACTION_REGISTRY = 'to_registry';
   const STAGE_JUMP_MENU_ACTION_COPY_INFO = 'copy_info';
   const STAGE_JUMP_MENU_ACTION_VERIFY_IDENTITY = 'verify_identity';
   const STAGE_JUMP_IDENTITY_VERIFICATION_START_EVENT = 'dup-pyramid-identity-verification-start';
   const STAGE_JUMP_REESTR_RETURN_TO_PU_TM_LABEL = 'Реестр возврата ИД в ОРДЗ/ПУ';
   const STAGE_JUMP_MENU_ITEM_SLOWSEARCH_TEXT = 'Переход в Глобальный поиск';
   const STAGE_JUMP_MENU_ITEM_ALL_RECORDS_TEXT = 'Переход в ОВЗИД: все доступные записи';
+  const STAGE_JUMP_MENU_ITEM_CURRENT_STAGE_TEXT = 'Переход к текущей стадии ИД';
   const STAGE_JUMP_MENU_ITEM_COPY_INFO_TEXT = 'Скопировать инфо об ИД';
   const STAGE_JUMP_MENU_ITEM_VERIFY_IDENTITY_TEXT = 'Проверить паспорт / ИНН / смерть';
   const EXECUTION_ANALYSIS_PATH = '/ovzid/actions/execution-analysis';
@@ -16756,11 +16757,30 @@
       return;
     }
 
-    if (action === STAGE_JUMP_MENU_ACTION_ALL_RECORDS) {
-      openStageJumpTarget(SLOWSEARCH_TARGET_PATH, debtId);
+    if (action === STAGE_JUMP_MENU_ACTION_REGISTRY) {
+      openStageJumpTarget(getStageJumpRegistryPath(anchorButton), debtId);
       return;
     }
 
+  }
+
+  function isStageJumpAllRecordsPage() {
+    return window.location.pathname.replace(/\/+$/, '') === SLOWSEARCH_TARGET_PATH;
+  }
+
+  function getStageJumpRegistryLabel() {
+    return isStageJumpAllRecordsPage()
+      ? STAGE_JUMP_MENU_ITEM_CURRENT_STAGE_TEXT
+      : STAGE_JUMP_MENU_ITEM_ALL_RECORDS_TEXT;
+  }
+
+  function getStageJumpRegistryPath(anchorButton) {
+    if (!isStageJumpAllRecordsPage()) return SLOWSEARCH_TARGET_PATH;
+
+    const row = getStageJumpRowFromButton(anchorButton);
+    const stageName = getRowCellTextByAria(row, 'list_CaseStageName');
+    const statusName = getRowCellTextByAria(row, 'list_CaseStatusName');
+    return resolveStageJumpTarget(stageName, statusName, getStageJumpMenuIndex())?.href || '';
   }
 
   function positionStageJumpActionMenu(anchorButton) {
@@ -16794,7 +16814,7 @@
       `<button type="button" class="${STAGE_JUMP_MENU_ITEM_CLASS}" ${STAGE_JUMP_MENU_ACTION_ATTR}="${STAGE_JUMP_MENU_ACTION_COPY_INFO}">${STAGE_JUMP_MENU_ITEM_COPY_INFO_TEXT} (0)</button>`,
       `<button type="button" class="${STAGE_JUMP_MENU_ITEM_CLASS}" ${STAGE_JUMP_MENU_ACTION_ATTR}="${STAGE_JUMP_MENU_ACTION_VERIFY_IDENTITY}">${STAGE_JUMP_MENU_ITEM_VERIFY_IDENTITY_TEXT} (0)</button>`,
       `<button type="button" class="${STAGE_JUMP_MENU_ITEM_CLASS}" ${STAGE_JUMP_MENU_ACTION_ATTR}="${STAGE_JUMP_MENU_ACTION_SLOWSEARCH}">${STAGE_JUMP_MENU_ITEM_SLOWSEARCH_TEXT}</button>`,
-      `<button type="button" class="${STAGE_JUMP_MENU_ITEM_CLASS}" ${STAGE_JUMP_MENU_ACTION_ATTR}="${STAGE_JUMP_MENU_ACTION_ALL_RECORDS}">${STAGE_JUMP_MENU_ITEM_ALL_RECORDS_TEXT}</button>`
+      `<button type="button" class="${STAGE_JUMP_MENU_ITEM_CLASS}" ${STAGE_JUMP_MENU_ACTION_ATTR}="${STAGE_JUMP_MENU_ACTION_REGISTRY}"></button>`
     ].join('');
 
     menu.addEventListener('click', (event) => {
@@ -16839,20 +16859,23 @@
     if (!menu || !anchorButton) return;
 
     const slowsearchItem = menu.querySelector(`.${STAGE_JUMP_MENU_ITEM_CLASS}[${STAGE_JUMP_MENU_ACTION_ATTR}="${STAGE_JUMP_MENU_ACTION_SLOWSEARCH}"]`);
-    const allRecordsItem = menu.querySelector(`.${STAGE_JUMP_MENU_ITEM_CLASS}[${STAGE_JUMP_MENU_ACTION_ATTR}="${STAGE_JUMP_MENU_ACTION_ALL_RECORDS}"]`);
+    const registryItem = menu.querySelector(`.${STAGE_JUMP_MENU_ITEM_CLASS}[${STAGE_JUMP_MENU_ACTION_ATTR}="${STAGE_JUMP_MENU_ACTION_REGISTRY}"]`);
     const copyInfoItem = menu.querySelector(`.${STAGE_JUMP_MENU_ITEM_CLASS}[${STAGE_JUMP_MENU_ACTION_ATTR}="${STAGE_JUMP_MENU_ACTION_COPY_INFO}"]`);
     const identityVerificationItem = menu.querySelector(`.${STAGE_JUMP_MENU_ITEM_CLASS}[${STAGE_JUMP_MENU_ACTION_ATTR}="${STAGE_JUMP_MENU_ACTION_VERIFY_IDENTITY}"]`);
     const copyInfoSummary = collectStageJumpCopyInfoTargets(anchorButton);
     const hasDebtId = String(anchorButton.dataset.debtId || '').trim().length > 0;
-    [slowsearchItem, allRecordsItem].forEach((item) => {
-      if (!(item instanceof HTMLButtonElement)) return;
-      item.disabled = !hasDebtId;
-      if (!hasDebtId) {
-        item.title = 'Не удалось определить DebtID строки.';
-      } else {
-        item.removeAttribute('title');
-      }
-    });
+    if (slowsearchItem instanceof HTMLButtonElement) {
+      slowsearchItem.disabled = !hasDebtId;
+      slowsearchItem.title = hasDebtId ? '' : 'Не удалось определить DebtID строки.';
+    }
+    if (registryItem instanceof HTMLButtonElement) {
+      const targetPath = getStageJumpRegistryPath(anchorButton);
+      registryItem.textContent = getStageJumpRegistryLabel();
+      registryItem.disabled = !hasDebtId || !targetPath;
+      registryItem.title = !hasDebtId
+        ? 'Не удалось определить DebtID строки.'
+        : targetPath ? '' : 'Для стадии и статуса этой строки не найден раздел ОВЗИД.';
+    }
     if (copyInfoItem instanceof HTMLButtonElement) {
       const copyCount = copyInfoSummary.targets.length;
       copyInfoItem.textContent = `${STAGE_JUMP_MENU_ITEM_COPY_INFO_TEXT} (${copyCount})`;
@@ -16907,6 +16930,7 @@
 
     ensureStageJumpStyle();
     cleanupLegacyStageJumpColumn();
+    const registryLabel = getStageJumpRegistryLabel();
 
     const openButtons = Array.from(
       document.querySelectorAll('.ui-inline-open, [title="Открыть карточку"], [data-original-title="Открыть карточку"]')
@@ -16952,7 +16976,7 @@
           `1) ${STAGE_JUMP_MENU_ITEM_COPY_INFO_TEXT}`,
           `2) ${STAGE_JUMP_MENU_ITEM_VERIFY_IDENTITY_TEXT}`,
           `3) ${STAGE_JUMP_MENU_ITEM_SLOWSEARCH_TEXT}`,
-          `4) ${STAGE_JUMP_MENU_ITEM_ALL_RECORDS_TEXT}`
+          `4) ${registryLabel}`
         ].join('\n');
       } else {
         delete jumpButton.dataset.debtId;
@@ -16964,7 +16988,7 @@
           `1) ${STAGE_JUMP_MENU_ITEM_COPY_INFO_TEXT}`,
           `2) ${STAGE_JUMP_MENU_ITEM_VERIFY_IDENTITY_TEXT}${edocId ? '' : ' (недоступен: EDocID не найден)'}`,
           `3) ${STAGE_JUMP_MENU_ITEM_SLOWSEARCH_TEXT} (недоступен: DebtID не найден)`,
-          `4) ${STAGE_JUMP_MENU_ITEM_ALL_RECORDS_TEXT} (недоступен: DebtID не найден)`
+          `4) ${registryLabel} (недоступен: DebtID не найден)`
         ].join('\n');
       }
 
