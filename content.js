@@ -691,6 +691,12 @@
       `
     },
     {
+      key: 'monthEndButtons',
+      label: 'Конец месяца в полях дат',
+      description: 'Кнопки рядом с полями окончания периода. Видимость можно менять до перезагрузки страницы.',
+      hideClass: 'dup-ui-hide-month-end-buttons'
+    },
+    {
       key: 'columnManager',
       storageKey: 'dup_ui_show_column_manager',
       label: 'Настройка столбцов',
@@ -705,7 +711,7 @@
     }
   ]);
   const EXTENSION_UI_SETTINGS_STORAGE_KEYS = Object.freeze(
-    EXTENSION_UI_SETTING_DEFS.map((definition) => definition.storageKey)
+    EXTENSION_UI_SETTING_DEFS.map((definition) => definition.storageKey).filter(Boolean)
   );
   const EXTENSION_UI_SETTING_DEF_BY_KEY = Object.freeze(
     EXTENSION_UI_SETTING_DEFS.reduce((map, definition) => {
@@ -715,7 +721,7 @@
   );
   const EXTENSION_UI_SETTING_DEF_BY_STORAGE_KEY = Object.freeze(
     EXTENSION_UI_SETTING_DEFS.reduce((map, definition) => {
-      map[definition.storageKey] = definition;
+      if (definition.storageKey) map[definition.storageKey] = definition;
       return map;
     }, Object.create(null))
   );
@@ -1214,7 +1220,7 @@
     if (!rawSettings || typeof rawSettings !== 'object') return normalized;
 
     EXTENSION_UI_SETTING_DEFS.forEach((definition) => {
-      if (typeof rawSettings[definition.storageKey] === 'boolean') {
+      if (definition.storageKey && typeof rawSettings[definition.storageKey] === 'boolean') {
         normalized[definition.key] = rawSettings[definition.storageKey];
       }
     });
@@ -10068,7 +10074,7 @@
         [definition.key]: input.checked
       };
       applyExtensionUiVisibilitySettings('panel-change');
-      void chromeStorageSet({ [definition.storageKey]: input.checked });
+      if (definition.storageKey) void chromeStorageSet({ [definition.storageKey]: input.checked });
     }, { capture: true });
 
     const footer = document.createElement('div');

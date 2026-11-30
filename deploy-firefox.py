@@ -54,6 +54,9 @@ DIR_FILES = {
         'chat_manager.css',
         'chat_manager.js',
     ],
+    'DateFields': [
+        'month_end.js',
+    ],
     'ColumnManager': [
         'column_manager.js',
         'global_search_highlight.js',
