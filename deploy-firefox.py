@@ -56,6 +56,7 @@ DIR_FILES = {
     ],
     'ColumnManager': [
         'column_manager.js',
+        'global_search_highlight.js',
     ],
     'Check_INN_DeathDate': [
         'inn_death_background.js',
