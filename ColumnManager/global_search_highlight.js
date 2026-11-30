@@ -33,11 +33,7 @@
     #gview_list .${inputClass}[aria-invalid="true"] { border-color: #a52b2b; }
     #gview_list .${markClass} { padding: 0; color: inherit; background: #ffdf79; }
     #gview_list .${markClass}.is-contained { background: #aee3aa; }
-    #gview_list .${markClass}.is-overlap {
-      background: linear-gradient(to right, transparent var(--overlap-start),
-        #f6a3a3 var(--overlap-start) var(--overlap-end), transparent var(--overlap-end));
-      border-radius: 0;
-    }
+    #gview_list .${markClass}.is-overlap { background: #f6a3a3; }
     html.dup-ui-hide-column-manager #gview_list .${inputClass},
     html.dup-ext-screenshot-mode #gview_list .${inputClass} { display: none !important; }
     html.dup-ui-hide-column-manager #gview_list .${markClass},
@@ -79,16 +75,13 @@
       const end = Math.min(period.end, query.end);
       if (start > end) continue;
 
-      const length = period.end - period.start + 1;
       const contained = start === query.start && end === query.end;
       matches.push({
         from: match.index,
         to: match.index + match[0].length,
         kind: contained ? 'is-contained' : 'is-overlap',
         title: contained ? 'Искомый период входит целиком' :
-          `Пересечение: ${formatDay(start)}–${formatDay(end)}`,
-        start: (start - period.start) / length,
-        end: (end - period.start + 1) / length
+          `Пересечение: ${formatDay(start)}–${formatDay(end)}`
       });
     }
     return matches;
@@ -100,7 +93,7 @@
       mark.replaceWith(...mark.childNodes);
       parent.normalize();
     }
-    if (!query) return;
+    if (!query) return false;
 
     const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
     const parts = [];
@@ -134,18 +127,20 @@
           mark.classList.add(match.kind);
           mark.title = match.title;
         }
-        if (match.kind === 'is-overlap') {
-          const matchLength = match.to - match.from;
-          const partStart = (offset + from - match.from) / matchLength;
-          const partLength = (to - from) / matchLength;
-          const percent = fraction => `${100 * Math.min(1, Math.max(0, (fraction - partStart) / partLength))}%`;
-          mark.style.setProperty('--overlap-start', percent(match.start));
-          mark.style.setProperty('--overlap-end', percent(match.end));
-        }
         matchedText.replaceWith(mark);
         mark.append(matchedText);
       }
     }
+    return matches.length > 0;
+  }
+
+  function renderCell(cell, query) {
+    const cached = rendered.get(cell);
+    if (cached?.query === query) return cached.matched;
+
+    const matched = highlightCell(cell, query);
+    rendered.set(cell, { query, matched });
+    return matched;
   }
 
   function addInputs(grid) {
@@ -174,7 +169,7 @@
           isPeriods ? 'Подсветка периодов. Формат: ДД.ММ.ГГГГ-ДД.ММ.ГГГГ' : input.getAttribute('aria-label');
         const pattern = !isPeriods && term
           ? new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu') : null;
-        queries.set(header.id, { value, range, pattern });
+        queries.set(header.id, { value, range, pattern, mainGrid: !header.closest('#list') });
         scheduleRefresh();
       }
 
@@ -223,13 +218,25 @@
 
       const activeColumns = new Set([...queries].filter(([, query]) => query.pattern || query.range)
         .map(([column]) => column));
+      let requiredMatches = 0;
+      const rowMatches = new WeakMap();
       for (const column of new Set([...previousColumns, ...activeColumns])) {
+        if (column === periodsColumn) continue;
         const query = activeColumns.has(column) ? queries.get(column) : null;
+        if (query?.mainGrid) requiredMatches++;
         const selector = `#list tr.jqgrow > td[aria-describedby="${CSS.escape(column)}"]`;
         for (const cell of grid.querySelectorAll(selector)) {
-          if (rendered.get(cell) === query) continue;
-          highlightCell(cell, query);
-          rendered.set(cell, query);
+          if (renderCell(cell, query) && query.mainGrid) {
+            const row = cell.parentElement;
+            rowMatches.set(row, (rowMatches.get(row) ?? 0) + 1);
+          }
+        }
+      }
+      if (activeColumns.has(periodsColumn) || previousColumns.has(periodsColumn)) {
+        const query = activeColumns.has(periodsColumn) ? queries.get(periodsColumn) : null;
+        for (const cell of grid.querySelectorAll('#list > tbody > tr.jqgrow > td[aria-describedby="list_Periods"]')) {
+          const eligible = (rowMatches.get(cell.parentElement) ?? 0) === requiredMatches;
+          renderCell(cell, eligible ? query : null);
         }
       }
       previousColumns = activeColumns;
