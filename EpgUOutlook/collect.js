@@ -54,37 +54,37 @@
       Number(element.getAttribute('row-index')),
       Object.fromEntries(fields.map(field => [
         field, element.querySelector(`[col-id="${field}"]`)?.textContent.trim()
-      ]))
+      ])),
+      element
     ]);
   }
 
   async function collectPage(grid, viewport, count) {
     const rows = new Map();
+    let nextIndex = 0;
     viewport.scrollTop = 0;
-    for (let top = 0; rows.size < count;) {
-      viewport.scrollTop = top;
-      await pause();
-      await waitFor(() => {
-        const pixelsPerRow = viewport.scrollHeight / count;
-        const visibleIndex = Math.min(count - 1, Math.floor(viewport.scrollTop / pixelsPerRow));
+    while (nextIndex < count) {
+      const expectedIndex = nextIndex;
+      const rendered = await waitFor(() => {
         const rendered = readRows(grid);
-        const atBottom = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1;
-        if (atBottom && !rendered.some(([index]) => index === count - 1)) return false;
-        if (!rendered.some(([index]) => Math.abs(index - visibleIndex) <= 1)) return false;
-        for (const [index, row] of rendered) {
-          if (index >= 0 && index < count && fields.every(field => row[field] !== undefined)) {
-            rows.set(index, row);
-          }
-        }
-        return true;
-      }, 'Не удалось прочитать строки таблицы ЕПГУ.');
-      const nextTop = Math.min(top + Math.max(1, Math.floor(viewport.clientHeight / 2)),
-        viewport.scrollHeight - viewport.clientHeight);
-      if (nextTop <= top) break;
-      top = nextTop;
+        return rendered.some(([index, row]) => index === expectedIndex &&
+          fields.every(field => row[field] !== undefined)) && rendered;
+      }, `ЕПГУ не показал все ячейки строки ${expectedIndex + 1} из ${count}.`);
+      for (const [index, row] of rendered) {
+        if (index < 0 || index >= count) continue;
+        if (fields.every(field => row[field] !== undefined)) rows.set(index, row);
+      }
+      while (rows.has(nextIndex)) nextIndex++;
+      if (nextIndex === count) break;
+      const anchor = rendered.find(([index]) => index === nextIndex - 1)?.[2];
+      const top = viewport.scrollTop;
+      const step = Math.max(1, Math.floor(viewport.clientHeight * 0.8));
+      const offset = anchor
+        ? Math.floor(anchor.getBoundingClientRect().bottom - viewport.getBoundingClientRect().top)
+        : step;
+      viewport.scrollTop = top + Math.max(1, Math.min(step, offset));
     }
-    if (rows.size !== count) throw new Error('В таблице ЕПГУ прочитаны не все строки страницы.');
-    return [...rows].sort(([a], [b]) => a - b).map(([, row]) => row);
+    return Array.from({ length: count }, (_, index) => rows.get(index));
   }
 
   try {
@@ -123,7 +123,7 @@
       await waitFor(() => readRows(currentGrid).find(([index]) => index === 0),
         'Не удалось вернуться к началу страницы ЕПГУ.');
       const firstRows = element => readRows(element).filter(([index]) => index < 10)
-        .sort(([a], [b]) => a - b);
+        .sort(([a], [b]) => a - b).map(([index, row]) => [index, row]);
       const previous = JSON.stringify(firstRows(currentGrid));
       const next = page.nav.querySelector('button[aria-label="Go to next page"]:not(:disabled)');
       if (!next) throw new Error('Не удалось перейти к следующей странице ЕПГУ.');

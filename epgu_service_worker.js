@@ -22,8 +22,8 @@ function waitForEpguTab(tabId) {
   });
 }
 
-async function openEpguDraft(now) {
-  const source = await chrome.tabs.create({ url: epguUrl, active: false });
+async function downloadEpguDraft(now, openerTabId) {
+  const source = await chrome.tabs.create({ url: epguUrl, active: true, openerTabId });
   let rows;
   try {
     await waitForEpguTab(source.id);
@@ -42,19 +42,15 @@ async function openEpguDraft(now) {
   if (!Array.isArray(rows) || !rows.length) {
     throw new Error('В основном списке ЕПГУ нет загруженных записей. Черновик не создан.');
   }
-  const draft = createEpguOutlookReport(rows, now);
-  let result;
-  try {
-    result = await chrome.runtime.sendNativeMessage('ru.duplicate_marker.itil_desktop', {
-      action: 'openEpguOutlookDraft',
-      ...draft
-    });
-  } catch {
-    throw new Error('Не удалось подключиться к локальному помощнику Edge. Проверьте его установку.');
-  }
-  if (!result?.success) {
-    throw new Error(result?.error || 'Не удалось открыть классический Outlook.');
-  }
+  const { subject, html } = createEpguOutlookReport(rows, now);
+  const eml = createEpguDraftFile(subject, html);
+  const date = subject.slice(-10);
+  await chrome.downloads.download({
+    url: 'data:message/rfc822;base64,' + btoa(eml),
+    filename: `ЕПГУ Агент ${date}.eml`,
+    conflictAction: 'uniquify',
+    saveAs: false
+  });
 }
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
@@ -65,7 +61,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     return false;
   }
   epguDraftInProgress = true;
-  openEpguDraft(new Date())
+  downloadEpguDraft(new Date(), sender.tab?.id)
     .then(() => respond({ success: true }), error => respond({ error: error.message }))
     .finally(() => { epguDraftInProgress = false; });
   return true;

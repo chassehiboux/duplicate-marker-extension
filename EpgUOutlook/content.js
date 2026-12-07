@@ -82,10 +82,10 @@
     try {
       const result = await chrome.runtime.sendMessage({ action: 'epguOpenOutlookDraft' });
       status.textContent = result?.error || (result?.success
-        ? 'Черновик открыт в Outlook.'
-        : 'Не удалось открыть черновик.');
+        ? 'Файл письма подготовлен. Откройте его из загрузок Edge в Outlook.'
+        : 'Не удалось скачать черновик.');
     } catch {
-      status.textContent = 'Не удалось открыть черновик. Обновите страницу ЕПГУ.';
+      status.textContent = 'Не удалось скачать черновик. Обновите страницу ЕПГУ.';
     } finally {
       button.disabled = false;
     }
