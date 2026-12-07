@@ -14,9 +14,17 @@ function createEpguOutlookReport(rows, now) {
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   })[char]);
   const blank = '<p style="margin:0">&nbsp;</p>';
-  const cellStyle = 'border:1px solid #939ba4;padding:4px 7px;text-align:left;';
-  const personWidth = 190;
-  const organizationWidth = 265;
+  const fontFamily = 'Calibri,Arial,sans-serif';
+  const cellStyle = `border:1px solid #939ba4;padding:4px 7px;text-align:left;font:11pt ${fontFamily};`;
+  const context = new OffscreenCanvas(1, 1).getContext('2d');
+  if (context) context.font = '11pt Arial,sans-serif';
+  const measure = value => {
+    const text = String(value ?? '');
+    const width = context ? context.measureText(text).width : text.length * 15;
+    return Math.ceil(width) + 20;
+  };
+  const personWidth = rows.reduce((width, row) => Math.max(width, measure(row.trusteeName)), 190);
+  const organizationWidth = rows.reduce((width, row) => Math.max(width, measure(row.Organization)), 265);
   const dateWidth = 145;
   const tableWidth = personWidth + organizationWidth + dateWidth;
   const names = new Intl.Collator('ru');
@@ -35,7 +43,7 @@ function createEpguOutlookReport(rows, now) {
       ? ['Организация', `Срок действия ${name}`]
       : ['Доверенное лицо', 'Организация', `Срок действия ${name}`];
     const header = labels
-      .map((label, index) => `<th width="${widths[index]}" style="${cellStyle}width:${widths[index]}px;background-color:#edf0f3">${label}</th>`).join('');
+      .map((label, index) => `<th width="${widths[index]}" style="${cellStyle}width:${widths[index]}px;font-weight:bold;background-color:#edf0f3">${label}</th>`).join('');
     const compare = (a, b) => names.compare(a[organizationOnly ? 1 : 0], b[organizationOnly ? 1 : 0]) || b[3] - a[3];
     const organizationDates = group => [...new Map(group.map(entry => [entry[3], entry])).values()];
     const tableRows = organizationOnly
@@ -45,7 +53,7 @@ function createEpguOutlookReport(rows, now) {
       const body = group.map(([person, organization, deadline]) => {
         const values = organizationOnly ? [organization] : [person, organization];
         const cells = values.map((value, index) => (
-          `<td width="${widths[index]}" style="${cellStyle}width:${widths[index]}px">${escape(value)}</td>`
+          `<td width="${widths[index]}" nowrap style="${cellStyle}width:${widths[index]}px;white-space:nowrap">${escape(value)}</td>`
         )).join('');
         return `<tr>${cells}<td width="${dateWidth}" bgcolor="${fill}" style="${cellStyle}width:${dateWidth}px;background-color:${fill}"><strong>до ${deadline}</strong></td></tr>`;
       }).join('');
@@ -82,7 +90,7 @@ function createEpguOutlookReport(rows, now) {
       subsection(`${number}.2`, 'Истёк', name, expired, '#ffc7ce', organizationOnly);
   });
   const intro = `<p style="margin:0">Добрый день! Отправляю текущую информацию из ЕПГУ Агент на ${date}</p>`;
-  return { subject, html: `<html><body style="font:11pt Calibri,Arial,sans-serif">${intro}${blank}${sections.join(blank)}</body></html>` };
+  return { subject, html: `<html><body style="font:11pt ${fontFamily}">${intro}${blank}${sections.join(blank)}</body></html>` };
 }
 
 function createEpguDraftFile(subject, html) {
