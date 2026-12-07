@@ -2,6 +2,7 @@
   const fields = ['trusteeName', 'Organization', 'CertDate', 'expirationDt', 'DocDate'];
   const rowSelector = '.ag-center-cols-container .ag-row[row-index]';
   const paginationSelector = 'nav[aria-label="pagination navigation"]';
+  const pageSize = 2000;
   const pause = () => new Promise(resolve => setTimeout(resolve, 100));
 
   async function waitFor(read, error, timeout = 12000) {
@@ -16,11 +17,36 @@
 
   function readPage() {
     const nav = document.querySelector(paginationSelector);
-    const range = nav?.nextElementSibling?.querySelector('p')?.textContent
+    const controls = nav?.nextElementSibling;
+    const range = controls?.querySelector('p')?.textContent
       .match(/^Запись:\s*([\d\s]+?)\s*[-–]\s*([\d\s]+?)\s*из\s*([\d\s]+)$/u);
     if (!range) return null;
     const [first, last, total] = range.slice(1).map(value => Number(value.replace(/\s/g, '')));
-    return { first, last, total, nav };
+    return { first, last, total, nav, sizeControl: controls.querySelector('[role="combobox"]') };
+  }
+
+  function findGrid() {
+    return [...document.querySelectorAll('.ag-root-wrapper')].find(
+      element => fields.every(field => element.querySelector(`.ag-header-cell[col-id="${field}"]`))
+    );
+  }
+
+  async function expandPage(page) {
+    if (page.last === page.total) return page;
+    const select = page.sizeControl;
+    const listId = select?.getAttribute('aria-controls');
+    if (!listId || select.textContent.trim() === String(pageSize)) return page;
+
+    select.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+    const option = await waitFor(() => document.getElementById(listId)
+      ?.querySelector(`[role="option"][data-value="${pageSize}"]:not([aria-disabled="true"])`),
+    'В ЕПГУ не удалось выбрать 2000 записей на страницу.');
+    option.click();
+    return waitFor(() => {
+      const current = readPage();
+      return current?.first === 1 && current.total === page.total &&
+        current.last === Math.min(pageSize, current.total) && current;
+    }, 'ЕПГУ не обновил список после выбора 2000 записей на страницу.');
   }
 
   function readRows(grid) {
@@ -65,10 +91,7 @@
     if (location.origin !== 'https://pyramid2.vostok-electra.ru' || !/^\/EPGY\/?$/.test(location.pathname)) {
       throw new Error('Для чтения ЕПГУ требуется вход в Пирамиду 2.0.');
     }
-    const grid = await waitFor(() => [...document.querySelectorAll('.ag-root-wrapper')].find(
-      element => fields.every(field => element.querySelector(`.ag-header-cell[col-id="${field}"]`))
-    ), 'Не найдена таблица управления доверенными лицами.');
-    const viewport = grid.querySelector('.ag-body-viewport');
+    const grid = await waitFor(findGrid, 'Не найдена таблица управления доверенными лицами.');
     let page = await waitFor(() => {
       const current = readPage();
       return current?.total > 0 && current;
@@ -76,7 +99,7 @@
     const archive = [...document.querySelectorAll('input[type="checkbox"]')].find(
       input => input.parentElement.parentElement.querySelector('p')?.textContent.trim() === 'Архив'
     );
-    if (!viewport || page.first !== 1 ||
+    if (page.first !== 1 ||
         !archive || archive.checked ||
         grid.querySelector('.ag-header-cell-filtered') ||
         [...grid.querySelectorAll('.ag-floating-filter input')].some(input => input.value)) {
@@ -84,26 +107,33 @@
     }
     const rows = [];
     const total = page.total;
+    page = await expandPage(page);
     while (rows.length < total) {
       if (page.total !== total || page.first !== rows.length + 1 ||
           page.last < page.first || page.last > total) {
         throw new Error('Список ЕПГУ изменился во время чтения. Повторите попытку.');
       }
-      rows.push(...await collectPage(grid, viewport, page.last - page.first + 1));
+      const currentGrid = await waitFor(findGrid, 'Таблица ЕПГУ не обновилась.');
+      const viewport = currentGrid.querySelector('.ag-body-viewport');
+      if (!viewport) throw new Error('В таблице ЕПГУ не найдена область строк.');
+      rows.push(...await collectPage(currentGrid, viewport, page.last - page.first + 1));
       if (rows.length === total) break;
 
       viewport.scrollTop = 0;
-      await waitFor(() => readRows(grid).find(([index]) => index === 0),
+      await waitFor(() => readRows(currentGrid).find(([index]) => index === 0),
         'Не удалось вернуться к началу страницы ЕПГУ.');
-      const previous = JSON.stringify(readRows(grid).filter(([index]) => index < 3));
+      const firstRows = element => readRows(element).filter(([index]) => index < 10)
+        .sort(([a], [b]) => a - b);
+      const previous = JSON.stringify(firstRows(currentGrid));
       const next = page.nav.querySelector('button[aria-label="Go to next page"]:not(:disabled)');
       if (!next) throw new Error('Не удалось перейти к следующей странице ЕПГУ.');
       next.click();
       page = await waitFor(() => {
         const current = readPage();
-        const head = readRows(grid).filter(([index]) => index < 3);
-        return current?.first === rows.length + 1 && head.length &&
-          JSON.stringify(head) !== previous && current;
+        const newGrid = findGrid();
+        if (current?.first !== rows.length + 1 || !newGrid) return false;
+        const head = firstRows(newGrid);
+        return head.length && (newGrid !== currentGrid || JSON.stringify(head) !== previous) && current;
       }, 'Следующая страница ЕПГУ не загрузилась.');
     }
     return { rows };
