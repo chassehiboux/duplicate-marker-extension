@@ -17,12 +17,12 @@ function createEpguOutlookReport(rows, now) {
   const cellStyle = 'border:1px solid #939ba4;padding:4px 7px;text-align:left;';
   const paragraph = content => `<p style="margin:0;font-size:11pt"><strong>${content}</strong></p>`;
 
-  function subsection(number, kind, name, groups, color, fill) {
+  function subsection(number, kind, name, groups, headingStyle, dateFill) {
     const title = `${number}. ${kind} срок действия ${name}`;
     if (!groups.size) {
       return paragraph(`${title} — <span style="background-color:#c6efce">НЕТ</span>`);
     }
-    const heading = paragraph(`<span style="${fill ? `background-color:${fill}` : `color:${color}`}">${title}</span>`);
+    const heading = paragraph(`<span style="${headingStyle}">${title}</span>`);
     const header = ['Доверенное лицо', 'Организация', `Срок действия ${name}`]
       .map(label => `<th style="${cellStyle}background-color:#edf0f3">${label}</th>`).join('');
     const tables = Array.from(groups.values(), group => {
@@ -30,7 +30,7 @@ function createEpguOutlookReport(rows, now) {
         '<tr>' +
         `<td style="${cellStyle}">${escape(person)}</td>` +
         `<td style="${cellStyle}">${escape(organization)}</td>` +
-        `<td style="${cellStyle}color:${color}">${deadline}</td></tr>`
+        `<td bgcolor="${dateFill}" style="${cellStyle}background-color:${dateFill}"><strong>${deadline}</strong></td></tr>`
       )).join('');
       return `<table style="border-collapse:collapse"><thead><tr>${header}</tr></thead><tbody>${body}</tbody></table>`;
     });
@@ -60,8 +60,8 @@ function createEpguOutlookReport(rows, now) {
     }
     const number = index + 1;
     return `<p style="margin:0;font-size:12pt"><strong><u>${number}. ${title}</u></strong></p>` + blank +
-      subsection(`${number}.1`, 'Истекает', name, upcoming, '#ad6200') + blank +
-      subsection(`${number}.2`, 'Истёк', name, expired, '#b00020', '#ffc7ce');
+      subsection(`${number}.1`, 'Истекает', name, upcoming, 'color:#ad6200', '#ffcc66') + blank +
+      subsection(`${number}.2`, 'Истёк', name, expired, 'background-color:#ffc7ce', '#ffc7ce');
   });
   const intro = `<p style="margin:0">Добрый день! Отправляю текущую информацию из ЕПГУ Агент на ${date}</p>`;
   return { subject, html: `<html><body style="font:11pt Calibri,Arial,sans-serif">${intro}${blank}${sections.join(blank)}</body></html>` };
