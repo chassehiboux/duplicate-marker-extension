@@ -39,6 +39,9 @@ async function openEpguDraft(now) {
     await chrome.tabs.remove(source.id).catch(() => {});
   }
 
+  if (!Array.isArray(rows) || !rows.length) {
+    throw new Error('В основном списке ЕПГУ нет загруженных записей. Черновик не создан.');
+  }
   const draft = createEpguOutlookReport(rows, now);
   let result;
   try {

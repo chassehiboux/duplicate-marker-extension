@@ -15,7 +15,7 @@ function createEpguOutlookReport(rows, now) {
   })[char]);
   const blank = '<p style="margin:0">&nbsp;</p>';
   const cellStyle = 'border:1px solid #939ba4;padding:4px 7px;text-align:left;';
-  const paragraph = content => `<p style="margin:0"><strong>${content}</strong></p>`;
+  const paragraph = content => `<p style="margin:0;font-size:11pt"><strong>${content}</strong></p>`;
 
   function subsection(number, kind, name, groups, color, fill) {
     const title = `${number}. ${kind} срок действия ${name}`;
@@ -59,7 +59,7 @@ function createEpguOutlookReport(rows, now) {
       }
     }
     const number = index + 1;
-    return paragraph(`${number}. ${title}`) +
+    return `<p style="margin:0;font-size:12pt"><strong><u>${number}. ${title}</u></strong></p>` + blank +
       subsection(`${number}.1`, 'Истекает', name, upcoming, '#ad6200') + blank +
       subsection(`${number}.2`, 'Истёк', name, expired, '#b00020', '#ffc7ce');
   });

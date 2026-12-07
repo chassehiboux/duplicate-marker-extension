@@ -4,8 +4,8 @@
   const paginationSelector = 'nav[aria-label="pagination navigation"]';
   const pause = () => new Promise(resolve => setTimeout(resolve, 100));
 
-  async function waitFor(read, error) {
-    const deadline = Date.now() + 12000;
+  async function waitFor(read, error, timeout = 12000) {
+    const deadline = Date.now() + timeout;
     do {
       const value = read();
       if (value) return value;
@@ -71,13 +71,12 @@
     const viewport = grid.querySelector('.ag-body-viewport');
     let page = await waitFor(() => {
       const current = readPage();
-      const empty = grid.querySelector('.ag-overlay-no-rows-center');
-      return current && (current.total > 0 || empty?.getClientRects().length) && current;
-    }, 'Не удалось определить число записей ЕПГУ.');
+      return current?.total > 0 && current;
+    }, 'ЕПГУ не загрузил ни одной записи основного списка. Черновик не создан.', 25000);
     const archive = [...document.querySelectorAll('input[type="checkbox"]')].find(
       input => input.parentElement.parentElement.querySelector('p')?.textContent.trim() === 'Архив'
     );
-    if (!viewport || (page.total > 0 && page.first !== 1) ||
+    if (!viewport || page.first !== 1 ||
         !archive || archive.checked ||
         grid.querySelector('.ag-header-cell-filtered') ||
         [...grid.querySelectorAll('.ag-floating-filter input')].some(input => input.value)) {
