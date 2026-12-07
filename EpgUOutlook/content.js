@@ -6,9 +6,10 @@
   const root = document.documentElement;
   const controls = document.createElement('div');
   controls.className = 'epgu-outlook';
+  const buttonLabel = 'Сформировать сводку в Outlook';
   const button = document.createElement('button');
   button.type = 'button';
-  button.textContent = 'Отправить в Outlook';
+  button.textContent = buttonLabel;
   const status = document.createElement('span');
   status.setAttribute('role', 'status');
   status.hidden = true;
@@ -22,7 +23,7 @@
   option.checked = forced !== false;
   option.disabled = typeof forced === 'boolean';
   const label = document.createElement('label');
-  label.append(option, ' Показывать кнопку «Отправить в Outlook»');
+  label.append(option, ` Показывать кнопку «${buttonLabel}»`);
   settings.append(label);
   controls.hidden = !option.checked;
   option.addEventListener('change', () => { controls.hidden = !option.checked; });
@@ -31,8 +32,8 @@
   style.textContent = `
     :has(> .epgu-outlook:not([hidden])) {display:grid!important;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px}
     .epgu-outlook {display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding-inline-start:8px}
-    .epgu-outlook button {font:inherit;font-weight:600;color:#174e83;background:#fff;border:1px solid #9ab7d2;border-radius:4px;padding:5px 10px;cursor:pointer}
-    .epgu-outlook button:hover:not(:disabled) {background:#eaf3fb}
+    .epgu-outlook button {font:inherit;font-weight:600;color:#fff;background:#167044;border:1px solid #105c37;border-radius:4px;padding:5px 10px;cursor:pointer}
+    .epgu-outlook button:hover:not(:disabled) {background:#105c37}
     .epgu-outlook button:disabled {opacity:.65;cursor:wait}
     .epgu-outlook span {font-size:12px}
     .epgu-outlook-settings {position:fixed;right:16px;bottom:16px;z-index:2000;padding:12px;background:white;color:#1b2733;border:1px solid #9ab7d2;border-radius:4px;font:14px Arial,sans-serif}
