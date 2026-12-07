@@ -457,6 +457,10 @@ def existing_background_imports():
 
 def create_firefox_manifest(version, update_manifest_url):
     manifest = read_json(MANIFEST_PATH)
+    manifest['content_scripts'] = [
+        entry for entry in manifest['content_scripts']
+        if 'EpgUOutlook/content.js' not in entry.get('js', [])
+    ]
     manifest['version'] = version
     manifest['background'] = {
         'scripts': [

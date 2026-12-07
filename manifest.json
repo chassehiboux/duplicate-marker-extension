@@ -23,7 +23,7 @@
     "<all_urls>"
   ],
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "epgu_service_worker.js"
   },
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';"
@@ -50,6 +50,11 @@
     "default_icon": "icon.png"
   },
   "content_scripts": [
+    {
+      "matches": ["https://pyramid2.vostok-electra.ru/EPGY*"],
+      "js": ["extension_ui_config.js", "EpgUOutlook/content.js"],
+      "run_at": "document_idle"
+    },
     {
       "matches": [
         "*://pyramid.vostok-electra.ru/*",

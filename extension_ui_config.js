@@ -31,6 +31,7 @@
             epguFillHighlights: null,
             // Кнопка ЕПГУ, проверка реестров, переключение баз, сводка и повторы.
             epguSummaryTools: null,
+            epguOutlookDraft: null,
             // Основная панель таймера StageTimer.
             stageTimer: null,
             // Кнопка сворачивания/скрытия таймера.

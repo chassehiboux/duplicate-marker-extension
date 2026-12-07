@@ -277,11 +277,48 @@ async function searchItil(run, message) {
   }
 }
 
+function openEpguOutlookDraft(message) {
+  if (typeof message.subject !== 'string' ||
+      !/^Информация из ЕПГУ Агент на \d{2}\.\d{2}\.\d{4}$/u.test(message.subject) ||
+      typeof message.html !== 'string' || Buffer.byteLength(message.html) >= FRAME_LIMIT - 1024) {
+    throw new Error('Получены некорректные данные для черновика ЕПГУ.');
+  }
+  const command = `
+    $ErrorActionPreference = 'Stop'
+    $json = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd()))
+    $draft = ConvertFrom-Json -InputObject $json
+    $outlook = New-Object -ComObject Outlook.Application
+    $mail = $outlook.CreateItem(0)
+    $mail.To = 'dkalganov@vostok-electra.ru'
+    $mail.Subject = $draft.subject
+    $mail.BodyFormat = 2
+    $mail.HTMLBody = $draft.html
+    $mail.Display()
+    $mail.Save()
+  `;
+  const powerShell = path.join(process.env.SystemRoot || 'C:\\Windows',
+    'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const result = spawnSync(powerShell, ['-NoProfile', '-NonInteractive', '-STA', '-EncodedCommand',
+    Buffer.from(command, 'utf16le').toString('base64')], {
+    input: Buffer.from(JSON.stringify({ subject: message.subject, html: message.html }), 'utf8').toString('base64'),
+    windowsHide: true,
+    timeout: 45000
+  });
+  if (result.status !== 0 || result.error) {
+    throw new Error('Классический Outlook не подтвердил открытие черновика. Проверьте окно Outlook и его настройку.');
+  }
+  return { success: true };
+}
+
 async function main() {
   const statePath = path.join(__dirname, 'state-' + randomUUID());
   let response;
   try {
     const message = readMessage();
+    if (message.action === 'openEpguOutlookDraft') {
+      writeMessage(openEpguOutlookDraft(message));
+      return;
+    }
     const agentPath = readFileSync(path.join(__dirname, 'agent-path.txt'), 'utf8').trim();
     const env = { ...process.env, AGENT_DESKTOP_HOME: statePath };
     const run = (...args) => {
