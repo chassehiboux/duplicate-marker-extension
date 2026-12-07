@@ -15,25 +15,40 @@ function createEpguOutlookReport(rows, now) {
   })[char]);
   const blank = '<p style="margin:0">&nbsp;</p>';
   const cellStyle = 'border:1px solid #939ba4;padding:4px 7px;text-align:left;';
-  const widths = [190, 265, 145];
-  const tableWidth = widths.reduce((total, width) => total + width, 0);
+  const personWidth = 190;
+  const organizationWidth = 265;
+  const dateWidth = 145;
+  const tableWidth = personWidth + organizationWidth + dateWidth;
+  const names = new Intl.Collator('ru');
   const paragraph = content => `<p style="margin:0;font-size:11pt"><strong>${content}</strong></p>`;
 
-  function subsection(number, kind, name, groups, fill) {
+  function subsection(number, kind, name, groups, fill, organizationOnly) {
     const title = `${number}. ${kind} срок действия ${name}`;
     const heading = `<span style="background-color:${fill}">${title}</span>`;
     if (!groups.size) {
       return paragraph(`${heading} — <span style="background-color:#c6efce">НЕТ</span>`);
     }
-    const header = ['Доверенное лицо', 'Организация', `Срок действия ${name}`]
+    const widths = organizationOnly
+      ? [organizationWidth + personWidth, dateWidth]
+      : [personWidth, organizationWidth, dateWidth];
+    const labels = organizationOnly
+      ? ['Организация', `Срок действия ${name}`]
+      : ['Доверенное лицо', 'Организация', `Срок действия ${name}`];
+    const header = labels
       .map((label, index) => `<th width="${widths[index]}" style="${cellStyle}width:${widths[index]}px;background-color:#edf0f3">${label}</th>`).join('');
-    const tables = Array.from(groups.values(), group => {
-      const body = group.map(([person, organization, deadline]) => (
-        '<tr>' +
-        `<td width="${widths[0]}" style="${cellStyle}width:${widths[0]}px">${escape(person)}</td>` +
-        `<td width="${widths[1]}" style="${cellStyle}width:${widths[1]}px">${escape(organization)}</td>` +
-        `<td width="${widths[2]}" bgcolor="${fill}" style="${cellStyle}width:${widths[2]}px;background-color:${fill}"><strong>${deadline}</strong></td></tr>`
-      )).join('');
+    const compare = (a, b) => names.compare(a[organizationOnly ? 1 : 0], b[organizationOnly ? 1 : 0]) || b[3] - a[3];
+    const organizationDates = group => [...new Map(group.map(entry => [entry[3], entry])).values()];
+    const tableRows = organizationOnly
+      ? [Array.from(groups.values()).flatMap(organizationDates).sort(compare)]
+      : Array.from(groups.values(), group => group.sort(compare));
+    const tables = tableRows.map(group => {
+      const body = group.map(([person, organization, deadline]) => {
+        const values = organizationOnly ? [organization] : [person, organization];
+        const cells = values.map((value, index) => (
+          `<td width="${widths[index]}" style="${cellStyle}width:${widths[index]}px">${escape(value)}</td>`
+        )).join('');
+        return `<tr>${cells}<td width="${dateWidth}" bgcolor="${fill}" style="${cellStyle}width:${dateWidth}px;background-color:${fill}"><strong>до ${deadline}</strong></td></tr>`;
+      }).join('');
       return `<table width="${tableWidth}" style="width:${tableWidth}px;table-layout:fixed;border-collapse:collapse"><thead><tr>${header}</tr></thead><tbody>${body}</tbody></table>`;
     });
     return paragraph(heading) + tables.join(blank);
@@ -53,7 +68,7 @@ function createEpguOutlookReport(rows, now) {
       if (dateFormat.format(timestamp) !== deadline) {
         throw new Error(`Некорректная дата в поле «Срок действия ${name}».`);
       }
-      const entry = [row.trusteeName, row.Organization, deadline];
+      const entry = [row.trusteeName, row.Organization, deadline, timestamp];
       for (const [matches, groups] of [[timestamp >= today && timestamp <= end, upcoming], [timestamp <= today, expired]]) {
         if (!matches) continue;
         if (!groups.has(row.Organization)) groups.set(row.Organization, []);
@@ -61,9 +76,10 @@ function createEpguOutlookReport(rows, now) {
       }
     }
     const number = index + 1;
+    const organizationOnly = field === 'CertDate';
     return `<p style="margin:0;font-size:12pt"><strong><u>${number}. ${title}</u></strong></p>` + blank +
-      subsection(`${number}.1`, 'Истекает', name, upcoming, '#ffcc66') + blank +
-      subsection(`${number}.2`, 'Истёк', name, expired, '#ffc7ce');
+      subsection(`${number}.1`, 'Истекает', name, upcoming, '#ffcc66', organizationOnly) + blank +
+      subsection(`${number}.2`, 'Истёк', name, expired, '#ffc7ce', organizationOnly);
   });
   const intro = `<p style="margin:0">Добрый день! Отправляю текущую информацию из ЕПГУ Агент на ${date}</p>`;
   return { subject, html: `<html><body style="font:11pt Calibri,Arial,sans-serif">${intro}${blank}${sections.join(blank)}</body></html>` };
