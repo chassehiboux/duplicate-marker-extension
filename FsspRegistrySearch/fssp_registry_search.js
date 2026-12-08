@@ -36,7 +36,7 @@
     const BASE_LABELS = Object.freeze({
         'kgn.pyramid.vostok-electra.ru': 'Курган', 'pyramid.vostok-electra.ru': 'Основная',
         'yuric.pyramid.vostok-electra.ru': 'ЮРИЦ', '81.pyramid.vostok-electra.ru': 'ЧЭС',
-        'pyramid.nesko-nv.ru': 'НЭСКО'
+        'pyramid.nesko-nv.ru': 'НЭСКО', 'pyrtest.vostok-electra.ru': 'Тестовая'
     });
 
     function baseLabel(origin) {
@@ -96,7 +96,10 @@
             try {
                 const url = new URL(link.href, location.origin);
                 const depid = url.pathname.match(/\/login\/department\/(\d+)(?:\/|$)/)?.[1];
-                if (!depid || !/^https?:$/.test(url.protocol) || !/(^|\.)(pyramid\.vostok-electra\.ru|pyramid-vostok\.electra\.ru|pyramid\.nesko-nv\.ru)$/i.test(url.hostname)) return [];
+                const allowedHost = location.hostname === 'pyrtest.vostok-electra.ru'
+                    ? url.origin === location.origin
+                    : /(^|\.)(pyramid\.vostok-electra\.ru|pyramid-vostok\.electra\.ru|pyramid\.nesko-nv\.ru)$/i.test(url.hostname);
+                if (!depid || !/^https?:$/.test(url.protocol) || !allowedHost) return [];
                 const key = `${url.origin}|${depid}`;
                 if (seen.has(key)) return [];
                 seen.add(key);

@@ -5,11 +5,11 @@
     "action": {
       "type": "redirect",
       "redirect": {
-        "regexSubstitution": "\\1slowsearch\\2"
+        "regexSubstitution": "\\1slowsearch\\3"
       }
     },
     "condition": {
-      "regexFilter": "^(https?://.*\\.pyramid\\.vostok-electra\\.ru/bus/)globalsearch(.*)",
+      "regexFilter": "^(https?://(.*\\.pyramid|pyrtest)\\.vostok-electra\\.ru/bus/)globalsearch(.*)",
       "resourceTypes": [
         "main_frame",
         "sub_frame",

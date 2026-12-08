@@ -1,9 +1,12 @@
 // StageTimer/timer_content.js
 
 (function() {
+    const TEST_HOST = "pyrtest.vostok-electra.ru";
+
     // 1. Определение базы
     function getBaseDescriptor(hostname) {
         const h = String(hostname || "").toLowerCase();
+        if (h === TEST_HOST) return { name: "Тестовая", host: h };
         if (h.startsWith("kgn.")) return { name: "Курган", host: "kgn.pyramid.vostok-electra.ru" };
         if (h.startsWith("yuric.")) return { name: "ЮРИЦ", host: "yuric.pyramid.vostok-electra.ru" };
         if (h.startsWith("81.")) return { name: "ЧЭС", host: "81.pyramid.vostok-electra.ru" };
@@ -16,6 +19,7 @@
 
     function getBaseName() {
         const h = window.location.hostname.toLowerCase();
+        if (h === TEST_HOST) return "Тестовая";
         if (h.startsWith("kgn.")) return "Курган";
         if (h.startsWith("yuric.")) return "ЮРИЦ";
         if (h.startsWith("81.")) return "ЧЭС";
@@ -233,6 +237,7 @@
             window.location.hostname.indexOf("pyramid.vostok-electra.ru") !== -1
             || window.location.hostname === "pyramid.nesko-nv.ru"
             || window.location.hostname.endsWith(".pyramid.nesko-nv.ru")
+            || window.location.hostname === TEST_HOST
         )
         && ROWS10000_PATH_REGEX.test(window.location.pathname)
     );
@@ -1945,6 +1950,7 @@
     function getIncidentBaseNameFromUrl(rawUrl) {
         try {
             const hostname = new URL(String(rawUrl || ""), window.location.href).hostname.toLowerCase();
+            if (hostname === TEST_HOST) return "Тестовая";
             if (hostname === "kgn.pyramid.vostok-electra.ru") return "Курган";
             if (hostname === "yuric.pyramid.vostok-electra.ru") return "ЮРИЦ";
             if (hostname === "81.pyramid.vostok-electra.ru") {
@@ -2444,7 +2450,7 @@
         if (!depid) return null;
         const label = normalizeDepartmentName(activeLink.textContent || scrapeDepartmentName());
         const currentBase = getBaseDescriptor(window.location.hostname);
-        let expectedBase = DEPARTMENT_BASE_BY_DEPID[depid] || null;
+        let expectedBase = currentBase.host === TEST_HOST ? currentBase : DEPARTMENT_BASE_BY_DEPID[depid] || null;
         if (!expectedBase) {
             try {
                 const linkHost = new URL(activeLink.getAttribute("href") || "", window.location.origin).hostname;
@@ -2483,14 +2489,16 @@
 
     function updateDepartmentConflictAlert(data) {
         const rawEntries = data && Array.isArray(data.entries) ? data.entries : [];
+        const isTestHost = window.location.hostname === TEST_HOST;
         const unique = new Map();
         rawEntries.forEach((entry) => {
             const depid = String(entry && entry.depid || "").trim();
-            if (!depid || unique.has(depid)) return;
+            const host = String(entry && entry.host || "").trim();
+            if (!depid || unique.has(depid) || (host === TEST_HOST) !== isTestHost) return;
             unique.set(depid, {
                 depid,
                 label: normalizeDepartmentName(entry && entry.label),
-                host: String(entry && entry.host || "").trim()
+                host
             });
         });
         departmentConflictEntries = Array.from(unique.values());

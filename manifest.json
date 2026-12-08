@@ -62,6 +62,7 @@
         "*://pyramid.nesko-nv.ru/*",
         "*://*.pyramid.nesko-nv.ru/*",
         "*://pyramid-vostok.electra.ru/*",
+        "*://pyrtest.vostok-electra.ru/*",
         "*://*.pyramid-vostok.electra.ru/*"
       ],
       "js": [
@@ -143,6 +144,7 @@
         "*://pyramid.nesko-nv.ru/*",
         "*://*.pyramid.nesko-nv.ru/*",
         "*://pyramid-vostok.electra.ru/*",
+        "*://pyrtest.vostok-electra.ru/*",
         "*://*.pyramid-vostok.electra.ru/*"
       ],
       "js": [
@@ -158,6 +160,7 @@
         "*://pyramid.nesko-nv.ru/*",
         "*://*.pyramid.nesko-nv.ru/*",
         "*://pyramid-vostok.electra.ru/*",
+        "*://pyrtest.vostok-electra.ru/*",
         "*://*.pyramid-vostok.electra.ru/*"
       ],
       "css": [
@@ -178,6 +181,7 @@
         "*://pyramid.nesko-nv.ru/*",
         "*://*.pyramid.nesko-nv.ru/*",
         "*://pyramid-vostok.electra.ru/*",
+        "*://pyrtest.vostok-electra.ru/*",
         "*://*.pyramid-vostok.electra.ru/*"
       ],
       "js": [
@@ -193,6 +197,7 @@
         "*://pyramid.nesko-nv.ru/*",
         "*://*.pyramid.nesko-nv.ru/*"
       ],
+        "*://pyrtest.vostok-electra.ru/*",
       "css": [
         "PyramidNewYear/pyramid_theme_settings.css",
         "PyramidNewYear/pyramid_christmas.css",

@@ -1208,6 +1208,7 @@
     return (
       hostname === 'pyramid.vostok-electra.ru' ||
       hostname === 'pyramid.nesko-nv.ru' ||
+      hostname === 'pyrtest.vostok-electra.ru' ||
       hostname === 'pyramid-vostok.electra.ru' ||
       hostname.endsWith('.pyramid.vostok-electra.ru') ||
       hostname.endsWith('.pyramid.nesko-nv.ru') ||

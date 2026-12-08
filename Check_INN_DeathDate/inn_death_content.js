@@ -2,7 +2,7 @@
     'use strict';
 
     if (window.top !== window || window.__pyramidIdentityVerificationInitialized) return;
-    if (!/(^|\.)pyramid(?:[.-]|$)|pyramid-vostok/i.test(window.location.hostname)) return;
+    if (!/(^|\.)pyramid(?:[.-]|$)|pyramid-vostok|^pyrtest\.vostok-electra\.ru$/i.test(window.location.hostname)) return;
     window.__pyramidIdentityVerificationInitialized = true;
 
     const START_EVENT = 'dup-pyramid-identity-verification-start';

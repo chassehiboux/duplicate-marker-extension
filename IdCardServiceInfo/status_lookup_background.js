@@ -175,7 +175,7 @@
       if (!sender.tab || !/^\/ovzid\/fullcard\/\d+(?:\/.*)?$/i.test(source.pathname) ||
           ![request.edocId, request.debtId, request.statusId].every((id) => /^\d+$/.test(String(id || ''))) ||
           source.pathname.split('/')[3] !== request.edocId ||
-          !/(?:^|\.)pyramid\.vostok-electra\.ru$|(?:^|\.)pyramid\.nesko-nv\.ru$|(?:^|\.)pyramid-vostok\.electra\.ru$/i.test(source.hostname)) {
+          !/(?:^|\.)pyramid\.vostok-electra\.ru$|(?:^|\.)pyramid\.nesko-nv\.ru$|(?:^|\.)pyramid-vostok\.electra\.ru$|^pyrtest\.vostok-electra\.ru$/i.test(source.hostname)) {
         throw new Error('Некорректный запрос названия статуса из карточки ИД.');
       }
       origin = source.origin;

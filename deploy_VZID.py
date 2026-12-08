@@ -80,6 +80,7 @@ def create_minimal_manifest(version, target_browser='chrome'):
         "content_scripts": [
             {
                 "matches": [
+                    "*://pyrtest.vostok-electra.ru/*",
                     "*://pyramid.vostok-electra.ru/*",
                     "*://*.pyramid.vostok-electra.ru/*",
                     "*://pyramid.nesko-nv.ru/*",
@@ -97,6 +98,7 @@ def create_minimal_manifest(version, target_browser='chrome'):
             },
             {
                 "matches": [
+                    "*://pyrtest.vostok-electra.ru/*",
                     "*://pyramid.vostok-electra.ru/*",
                     "*://*.pyramid.vostok-electra.ru/*",
                     "*://pyramid.nesko-nv.ru/*",
@@ -116,6 +118,7 @@ def create_minimal_manifest(version, target_browser='chrome'):
             },
             {
                 "matches": [
+                    "*://pyrtest.vostok-electra.ru/*",
                     "*://pyramid.vostok-electra.ru/*",
                     "*://*.pyramid.vostok-electra.ru/*",
                     "*://pyramid.nesko-nv.ru/*",
@@ -131,6 +134,7 @@ def create_minimal_manifest(version, target_browser='chrome'):
             },
             {
                 "matches": [
+                    "*://pyrtest.vostok-electra.ru/*",
                     "*://pyramid.vostok-electra.ru/*",
                     "*://*.pyramid.vostok-electra.ru/*",
                     "*://pyramid.nesko-nv.ru/*",

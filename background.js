@@ -2197,6 +2197,7 @@ function isAllowedReestrDzUrl(rawUrl) {
         const hostname = String(url.hostname || '').toLowerCase();
         if (!['http:', 'https:'].includes(url.protocol)) return false;
         return hostname === 'wssdocs.vostok-electra.ru' ||
+            hostname === 'pyrtest.vostok-electra.ru' ||
             hostname === 'pyramid.vostok-electra.ru' ||
             hostname === 'pyramid.nesko-nv.ru' ||
             hostname === 'pyramid-vostok.electra.ru' ||
