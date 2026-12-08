@@ -34,6 +34,7 @@
   // Состояние (локальное для этой вкладки/страницы)
   let state = {
     isEnabled: false,
+    highlightEnabled: false,
     hiddenColumns: [],
     columnWidths: {}
   };
@@ -342,6 +343,14 @@
             <button class="jq-ext-close">×</button>
         </div>
         <div class="jq-ext-body">
+            ${IS_GLOBAL_SEARCH ? `
+            <div class="jq-ext-switch-row">
+                <span id="jq-ext-highlight-label">Подсветка по столбцам</span>
+                <label class="jq-ext-switch">
+                    <input type="checkbox" id="jq-ext-highlight-toggle" aria-labelledby="jq-ext-highlight-label">
+                    <span class="jq-ext-slider"></span>
+                </label>
+            </div>` : ''}
             <div class="jq-ext-switch-row">
                 <span>Включить управление</span>
                 <label class="jq-ext-switch">
@@ -376,6 +385,11 @@
         if (e.target === modalOverlay) modalOverlay.classList.remove('open');
     });
     modalOverlay.querySelector('.jq-ext-reset-widths').addEventListener('click', resetColumnWidths);
+    modalOverlay.querySelector('#jq-ext-highlight-toggle')?.addEventListener('change', (event) => {
+        state.highlightEnabled = event.target.checked;
+        applyHighlightState();
+        saveState();
+    });
 
     // Главный переключатель
     const masterToggle = document.getElementById('jq-ext-master-toggle');
@@ -399,6 +413,7 @@
     const masterToggle = document.getElementById('jq-ext-master-toggle');
     
     masterToggle.checked = state.isEnabled;
+    applyHighlightState();
     listContainer.innerHTML = '';
 
     if (!state.isEnabled) {
@@ -501,9 +516,10 @@
         state = data[STORAGE_KEY];
     } else {
         // Дефолт
-        state = { isEnabled: false, hiddenColumns: [], columnWidths: {} };
+        state = { isEnabled: false, highlightEnabled: false, hiddenColumns: [], columnWidths: {} };
     }
     normalizeState();
+    applyHighlightState();
     
     // Применяем загруженное состояние
     if (state.isEnabled) {
@@ -512,10 +528,18 @@
   }
 
   function normalizeState() {
+    state.highlightEnabled = state.highlightEnabled === true;
     if (!Array.isArray(state.hiddenColumns)) state.hiddenColumns = [];
     if (!state.columnWidths || typeof state.columnWidths !== 'object' || Array.isArray(state.columnWidths)) {
       state.columnWidths = {};
     }
+  }
+
+  function applyHighlightState() {
+    if (!IS_GLOBAL_SEARCH) return;
+    document.documentElement.toggleAttribute('data-jqgrid-highlights', state.highlightEnabled);
+    const toggle = document.getElementById('jq-ext-highlight-toggle');
+    if (toggle) toggle.checked = state.highlightEnabled;
   }
 
   function sendSyncSet(values) {
@@ -541,6 +565,13 @@
 
   // Запуск при старте
   loadState();
+  if (IS_GLOBAL_SEARCH) {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== 'local' || !changes[STORAGE_KEY]) return;
+      state.highlightEnabled = changes[STORAGE_KEY].newValue?.highlightEnabled === true;
+      applyHighlightState();
+    });
+  }
   createUI();
   linkGlobalSearchEDocCells();
 

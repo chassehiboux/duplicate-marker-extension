@@ -5,10 +5,12 @@
   const inputClass = 'jq-ext-highlight-input';
   const markClass = 'jq-ext-highlight-mark';
   const periodsColumn = 'list_Periods';
+  const enabledAttribute = 'data-jqgrid-highlights';
+  const root = document.documentElement;
   const dayLength = 86400000;
   const rangePattern = String.raw`(\d{2}\.\d{2}\.\d{4})[^\S\r\n]*[-–—][^\S\r\n]*(\d{2}\.\d{2}\.\d{4})`;
   const queries = new Map();
-  const rendered = new WeakMap();
+  let rendered = new WeakMap();
   let previousColumns = new Set();
   let frame = 0;
 
@@ -34,8 +36,10 @@
     #gview_list .${markClass} { padding: 0; color: inherit; background: #ffdf79; }
     #gview_list .${markClass}.is-contained { background: #aee3aa; }
     #gview_list .${markClass}.is-overlap { background: #f6a3a3; }
+    html:not([${enabledAttribute}]) #gview_list .${inputClass},
     html.dup-ui-hide-column-manager #gview_list .${inputClass},
     html.dup-ext-screenshot-mode #gview_list .${inputClass} { display: none !important; }
+    html:not([${enabledAttribute}]) #gview_list .${markClass},
     html.dup-ui-hide-column-manager #gview_list .${markClass},
     html.dup-ext-screenshot-mode #gview_list .${markClass} { background: transparent !important; }
   `;
@@ -255,6 +259,19 @@
   function observe() {
     observer.observe(document.body, { childList: true, subtree: true, characterData: true });
   }
-  observe();
-  scheduleRefresh();
+
+  function syncEnabled() {
+    if (root.hasAttribute(enabledAttribute)) {
+      rendered = new WeakMap();
+      observe();
+      scheduleRefresh();
+    } else {
+      observer.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+    }
+  }
+  const settingsObserver = new MutationObserver(syncEnabled);
+  settingsObserver.observe(root, { attributes: true, attributeFilter: [enabledAttribute] });
+  syncEnabled();
 })();
