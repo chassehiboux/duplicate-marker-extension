@@ -110,122 +110,13 @@
   const DEPARTMENT_DROPDOWN_ORIGINAL_MAX_HEIGHT_ATTR = 'data-dup-original-max-height';
   const DEPARTMENT_DROPDOWN_ORIGINAL_MAX_HEIGHT_PX_ATTR = 'data-dup-original-max-height-px';
   const DEPARTMENT_DROPDOWN_TOGGLE_TEXT = 'Показать скрытые департаменты';
-  const DEPARTMENT_ALLOWED_DEPIDS_ORDER = [
-    '39',
-    '43',
-    '40',
-    '61',
-    '16',
-    '62',
-    '24',
-    '14',
-    '60',
-    '82',
-    '72',
-    '68',
-    '19',
-    '11',
-    '66',
-    '59',
-    '12',
-    '67',
-    '69',
-    '41',
-    '83',
-    '6',
-    '36',
-    '34',
-    '32',
-    '28',
-    '29',
-    '56',
-    '27',
-    '30',
-    '31',
-    '35',
-    '37',
-    '33',
-    '38',
-    '70',
-    '81',
-    '89',
-    '88',
-    '87',
-    '86'
-  ];
+  const DEPARTMENT_ALLOWED_DEPIDS_ORDER = globalThis.DupDepartmentCatalog.visibleOrder;
   const DEPARTMENT_ALLOWED_DEPIDS = new Set(DEPARTMENT_ALLOWED_DEPIDS_ORDER);
   const DEPARTMENT_ALLOWED_DEPID_ORDER_INDEX = new Map(
     DEPARTMENT_ALLOWED_DEPIDS_ORDER.map((depid, index) => [depid, index])
   );
   const DEPARTMENT_CONTAINER_MODE_STORAGE_KEY = 'setting_department_containers';
-  const DEPARTMENT_CONTAINER_HOST_COLORS = Object.freeze({
-    'kgn.pyramid.vostok-electra.ru': 'green',
-    'pyramid.vostok-electra.ru': 'blue',
-    'yuric.pyramid.vostok-electra.ru': 'yellow',
-    '81.pyramid.vostok-electra.ru': 'red'
-  });
-  const DEPARTMENT_CONTAINER_CONFIG = Object.freeze({
-    '6': { title: 'Ноябрьск', host: 'pyramid.vostok-electra.ru' },
-    '11': { title: 'Тюмень', host: 'pyramid.vostok-electra.ru' },
-    '12': { title: 'Ялуторовск', host: 'pyramid.vostok-electra.ru' },
-    '14': { title: 'Заводоуковск', host: 'pyramid.vostok-electra.ru' },
-    '16': { title: 'Ишим', host: 'pyramid.vostok-electra.ru' },
-    '19': { title: 'Тобольск', host: 'pyramid.vostok-electra.ru' },
-    '24': { title: 'Демьянка', host: 'pyramid.vostok-electra.ru' },
-    '26': { title: 'Тюменьремстрой', host: 'pyramid.vostok-electra.ru' },
-    '27': { title: 'Надым', host: 'pyramid.vostok-electra.ru' },
-    '28': { title: 'Муравленко', host: 'pyramid.vostok-electra.ru' },
-    '29': { title: 'Салехард', host: 'pyramid.vostok-electra.ru' },
-    '30': { title: 'Приуральский', host: 'pyramid.vostok-electra.ru' },
-    '31': { title: 'Пуровский', host: 'pyramid.vostok-electra.ru' },
-    '32': { title: 'Лабытнанги', host: 'pyramid.vostok-electra.ru' },
-    '33': { title: 'Шурышкарский', host: 'pyramid.vostok-electra.ru' },
-    '34': { title: 'Губкинский', host: 'pyramid.vostok-electra.ru' },
-    '35': { title: 'Тазовский', host: 'pyramid.vostok-electra.ru' },
-    '36': { title: 'Газ-Сале', host: 'pyramid.vostok-electra.ru' },
-    '37': { title: 'Харп', host: 'pyramid.vostok-electra.ru' },
-    '38': { title: 'Яр-Сале', host: 'pyramid.vostok-electra.ru' },
-    '39': { title: 'Курган', host: 'kgn.pyramid.vostok-electra.ru' },
-    '40': { title: 'Шадринск', host: 'kgn.pyramid.vostok-electra.ru' },
-    '41': { title: 'РИЦ', host: 'pyramid.vostok-electra.ru' },
-    '43': { title: 'Курган-Восточный', host: 'kgn.pyramid.vostok-electra.ru' },
-    '44': { title: 'УК Юг', host: 'pyramid.vostok-electra.ru' },
-    '45': { title: 'УК Север', host: 'pyramid.vostok-electra.ru' },
-    '46': { title: 'Уют', host: 'pyramid.vostok-electra.ru' },
-    '47': { title: 'ЗапСибУК', host: 'pyramid.vostok-electra.ru' },
-    '50': { title: 'УК Запад', host: 'pyramid.vostok-electra.ru' },
-    '51': { title: 'ЖилсервисУют', host: 'pyramid.vostok-electra.ru' },
-    '52': { title: 'Комфортный дом', host: 'pyramid.vostok-electra.ru' },
-    '53': { title: 'Шанс', host: 'pyramid.vostok-electra.ru' },
-    '54': { title: 'Утешево', host: 'pyramid.vostok-electra.ru' },
-    '55': { title: 'Тюменьремстрой 2', host: 'pyramid.vostok-electra.ru' },
-    '56': { title: 'Красноселькуп', host: 'pyramid.vostok-electra.ru' },
-    '57': { title: 'Гармония', host: 'pyramid.vostok-electra.ru' },
-    '58': { title: 'ЖЭУ 9', host: 'pyramid.vostok-electra.ru' },
-    '59': { title: 'Ялуторовск (СУЭНКО)', host: 'pyramid.vostok-electra.ru' },
-    '60': { title: 'Заводоуковск (СУЭНКО)', host: 'pyramid.vostok-electra.ru' },
-    '61': { title: 'Ишим (СУЭНКО)', host: 'pyramid.vostok-electra.ru' },
-    '62': { title: 'Дударева', host: 'pyramid.vostok-electra.ru' },
-    '63': { title: 'ЖСК 32', host: 'pyramid.vostok-electra.ru' },
-    '64': { title: 'УК ЖКХ', host: 'pyramid.vostok-electra.ru' },
-    '66': { title: 'Тюм. и Тюм. уч. АСРН', host: 'pyramid.vostok-electra.ru' },
-    '67': { title: 'Оренбург', host: 'pyramid.vostok-electra.ru' },
-    '68': { title: 'ТЭО (ТРИЦ)', host: 'pyramid.vostok-electra.ru' },
-    '69': { title: 'РИФЕЙ', host: 'pyramid.vostok-electra.ru' },
-    '70': { title: 'ЮРИЦ', host: 'yuric.pyramid.vostok-electra.ru' },
-    '71': { title: 'МКП Водоканал', host: 'kgn.pyramid.vostok-electra.ru' },
-    '72': { title: 'ТЭО', host: 'pyramid.vostok-electra.ru' },
-    '77': { title: 'Югра-Экология', host: 'yuric.pyramid.vostok-electra.ru' },
-    '81': { title: 'ЧЭС', host: '81.pyramid.vostok-electra.ru' },
-    '82': { title: 'ТКС', host: 'pyramid.vostok-electra.ru' },
-    '83': { title: 'Новый Уренгой', host: 'pyramid.vostok-electra.ru' },
-    '84': { title: 'Фонд капит. ремонта', host: 'pyramid.vostok-electra.ru' },
-    '86': { title: 'Объед. ЕРИЦ', host: 'pyramid.vostok-electra.ru' },
-    '87': { title: 'Объед. РИЦ', host: 'pyramid.vostok-electra.ru' },
-    '88': { title: 'Объед. Восток', host: 'pyramid.vostok-electra.ru' },
-    '89': { title: 'Объед. Курган', host: 'pyramid.vostok-electra.ru' },
-    '92': { title: 'ЗАСК', host: 'yuric.pyramid.vostok-electra.ru' }
-  });
+  const { departments: DEPARTMENT_CONTAINER_CONFIG, colors: DEPARTMENT_CONTAINER_HOST_COLORS } = globalThis.DupDepartmentCatalog;
   const GRID_ABORT_REWRITE_EVENT = 'dup-grid-abort-message';
   const GRID_ABORT_REWRITE_TEXT = 'Загрузка/Фильтрация была прервана пользователем вручную. Повторите действие заново.';
   const FSSP_REESTR_PATH_PART = '/ovzid/fsspreestr';
@@ -824,6 +715,8 @@
   let departmentDropdownInteractionLockUntilMs = 0;
   let departmentContainerModeEnabled = true;
   let departmentContainersSupported = false;
+  let assignedDepartmentContainerId = '';
+  let departmentContainerStatePending = false;
   const executionAnalysisPageId = createExecutionAnalysisPageId();
   let executionAnalysisState = createEmptyExecutionAnalysisState();
   let executionAnalysisParams = normalizeExecutionAnalysisParams(null);
@@ -1206,9 +1099,9 @@
   function isPyramidExtensionPage() {
     const hostname = String(window.location.hostname || '').toLowerCase();
     return (
+      hostname === 'pyrtest.vostok-electra.ru' ||
       hostname === 'pyramid.vostok-electra.ru' ||
       hostname === 'pyramid.nesko-nv.ru' ||
-      hostname === 'pyrtest.vostok-electra.ru' ||
       hostname === 'pyramid-vostok.electra.ru' ||
       hostname.endsWith('.pyramid.vostok-electra.ru') ||
       hostname.endsWith('.pyramid.nesko-nv.ru') ||
@@ -2908,12 +2801,16 @@
       .dup-wo-substitute { margin-top: 10px; padding: 8px 9px; border: 1px solid #e2c685; border-radius: 3px; background: #fffaf0; color: #5f481a; font-size: 10px; line-height: 1.4; }
       .dup-wo-substitute select { box-sizing: border-box; width: 100%; height: 30px; margin-top: 6px; padding: 4px 7px; border: 1px solid #bda76e; border-radius: 3px; background: #fff; color: #344b5d; font: 11px/1.2 "Segoe UI", sans-serif; }
       .dup-wo-substitute select:focus { border-color: #c58218; outline: 0; box-shadow: 0 0 0 2px rgba(197,130,24,.15); }
+      .dup-wo-substitute input { box-sizing: border-box; width: 100%; height: 30px; margin-top: 6px; padding: 4px 7px; border: 1px solid #bda76e; border-radius: 3px; background: #fff; color: #344b5d; font: 11px/1.2 Consolas, monospace; }
+      .dup-wo-substitute input:focus { border-color: #c58218; outline: 0; box-shadow: 0 0 0 2px rgba(197,130,24,.15); }
       .dup-wo-substitute textarea { box-sizing: border-box; width: 100%; min-height: 68px; margin-top: 6px; padding: 6px 7px; resize: vertical; border: 1px solid #bda76e; border-radius: 3px; background: #fff; color: #344b5d; font: 11px/1.35 "Segoe UI", sans-serif; }
       .dup-wo-substitute textarea:focus { border-color: #c58218; outline: 0; box-shadow: 0 0 0 2px rgba(197,130,24,.15); }
       .dup-wo-substitute-comment-label { display: block; margin-top: 10px; }
       .dup-wo-substitute small { display: block; margin-top: 5px; color: #7c6a4a; font-size: 9px; }
       .dup-wo-actions button[data-action="confirm-decision"] { margin-left: auto; border-color: #2b7d46; background: #36975a; color: #fff; }
       .dup-wo-actions button[data-action="finish-decision-skip"] { border-color: #2b7d46; background: #36975a; color: #fff; }
+      .dup-wo-actions button[data-action="confirm-principal"] { margin-left: auto; border-color: #2b7d46; background: #36975a; color: #fff; }
+      .dup-wo-actions button[data-action="skip-principal"] { border-color: #c58218; background: #fff5dc; color: #79500c; }
       .dup-wo-error { min-height: 15px; color: #bd302c; font-size: 10px; line-height: 1.35; }
       .dup-wo-actions { display: flex; gap: 6px; margin-top: 7px; background: #f8fafb; }
       .dup-wo-actions button { min-height: 30px; padding: 5px 10px; border: 1px solid #aeb8c1; border-radius: 3px; background: #fff; color: #344b5d; font: 600 11px/1 Bahnschrift, "Segoe UI", sans-serif; cursor: pointer; }
@@ -3519,26 +3416,98 @@
     throw new Error(`Карточка исходящего не подтвердила ожидаемый номер ${expected || '—'} в подписи «номер (дата создания)».`);
   }
 
-  function parseReestrDzPrincipalAttachment(documentData) {
+  function analyzeReestrDzOutgoingHeader(documentData, expectedNumber) {
+    const expected = normalizeReestrDzText(expectedNumber);
+    const headers = documentData && Array.isArray(documentData.headers)
+      ? documentData.headers.map((value) => normalizeReestrDzText(value)).filter(Boolean)
+      : [];
+    const parsed = headers.map((text) => {
+      const match = text.match(/^(.+?)\s*\((\d{2}\.\d{2}\.\d{4})\)$/);
+      if (!match) return null;
+      const number = normalizeReestrDzText(match[1]);
+      const date = normalizeReestrDzText(match[2]);
+      return /^\d{2}\.\d{2}\.\d{4}$/.test(date) && parseReestrDzDate(date) !== null
+        ? { number, date, raw: text }
+        : null;
+    }).filter(Boolean);
+    const exact = parsed.find((item) => item.number === expected) || null;
+    if (exact) return { ok: true, outgoing: exact, observed: parsed };
+    return {
+      ok: false,
+      code: 'outgoing_identity_mismatch',
+      message: `Карточка исходящего не подтвердила ожидаемый номер ${expected || '—'} в подписи «номер (дата создания)».`,
+      observed: parsed
+    };
+  }
+
+  function analyzeReestrDzPrincipalAttachment(documentData) {
     const responsibleName = normalizeReestrDzText(documentData && documentData.responsibleName);
-    if (!responsibleName) {
-      throw new Error('В поручении не найдено поле «Ответственный за отражение списания в биллинговом ПК».');
-    }
-    const matchingDecisions = (documentData && Array.isArray(documentData.completedDecisions)
+    const completedDecisions = (documentData && Array.isArray(documentData.completedDecisions)
       ? documentData.completedDecisions
-      : []).filter((item) => normalizeReestrDzText(item && item.user)
+      : []).map((item, index) => ({
+        index,
+        date: normalizeReestrDzText(item && item.date),
+        time: normalizeReestrDzText(item && item.time),
+        user: normalizeReestrDzText(item && item.user),
+        decision: normalizeReestrDzText(item && item.decision) || 'Исполнено'
+      }));
+    if (!responsibleName) {
+      return {
+        ok: false,
+        code: 'responsible_missing',
+        message: 'В поручении не найдено поле «Ответственный за отражение списания в биллинговом ПК».',
+        responsibleName,
+        completedDecisions,
+        suggestedDecisionIndex: completedDecisions.length === 1 ? 0 : -1
+      };
+    }
+    const matchingDecisions = completedDecisions.filter((item) => normalizeReestrDzText(item && item.user)
         .localeCompare(responsibleName, 'ru', { sensitivity: 'base' }) === 0);
     if (!matchingDecisions.length) {
-      throw new Error(`В истории решений не найдено решение «Исполнено» ответственного ${responsibleName}.`);
+      return {
+        ok: false,
+        code: completedDecisions.length ? 'decision_other_user' : 'decision_missing',
+        message: `В истории решений не найдено решение «Исполнено» ответственного ${responsibleName}.`,
+        responsibleName,
+        completedDecisions,
+        suggestedDecisionIndex: completedDecisions.length === 1 ? completedDecisions[0].index : -1
+      };
     }
     if (matchingDecisions.length > 1) {
-      throw new Error(`В истории решений найдено несколько решений «Исполнено» ответственного ${responsibleName}; требуется ручная проверка.`);
+      return {
+        ok: false,
+        code: 'decision_multiple',
+        message: `В истории решений найдено несколько решений «Исполнено» ответственного ${responsibleName}; требуется ручная проверка.`,
+        responsibleName,
+        completedDecisions,
+        suggestedDecisionIndex: -1
+      };
     }
     const date = normalizeReestrDzText(matchingDecisions[0].date);
     if (!/^\d{2}\.\d{2}\.\d{4}$/.test(date) || parseReestrDzDate(date) === null) {
-      throw new Error(`Не удалось определить дату решения «Исполнено» ответственного ${responsibleName}.`);
+      return {
+        ok: false,
+        code: 'decision_date_invalid',
+        message: `Не удалось определить дату решения «Исполнено» ответственного ${responsibleName}.`,
+        responsibleName,
+        completedDecisions,
+        suggestedDecisionIndex: matchingDecisions[0].index
+      };
     }
-    return { date, responsibleName };
+    return {
+      ok: true,
+      date,
+      responsibleName,
+      decisionUser: matchingDecisions[0].user,
+      completedDecisions,
+      suggestedDecisionIndex: matchingDecisions[0].index
+    };
+  }
+
+  function parseReestrDzPrincipalAttachment(documentData) {
+    const analysis = analyzeReestrDzPrincipalAttachment(documentData);
+    if (!analysis.ok) throw new Error(analysis.message);
+    return { date: analysis.date, responsibleName: analysis.responsibleName, decisionUser: analysis.decisionUser };
   }
 
   function buildReestrDzAttachmentComment(sendDate, attachmentDate) {
@@ -3744,16 +3713,275 @@
     if (!links.length) {
       return { kind: 'not_found', workerKey, requestDocument, links, cancellationComments, actionable: cancellationComments.length > 0 };
     }
+    const attachmentAnalysis = analyzeReestrDzPrincipalAttachment(requestDocument);
+    const outgoingOptions = [];
+    for (let index = 0; index < links.length; index += 1) {
+      const link = links[index];
+      let outgoingDocument = null;
+      let headerAnalysis = null;
+      try {
+        outgoingDocument = await loadReestrDzWssDocument(link.href, 'outgoing', link.text, workerKey);
+        headerAnalysis = analyzeReestrDzOutgoingHeader(outgoingDocument, link.text);
+      } catch (error) {
+        const message = error && error.message ? error.message : String(error);
+        if (!message.includes('WSS_OUTGOING_IDENTITY_MISMATCH')) throw error;
+        headerAnalysis = {
+          ok: false,
+          observed: [],
+          message: `В карточке исходящего ${link.text} не найдена ожидаемая подпись с номером и датой.`
+        };
+      }
+      outgoingOptions.push({
+        index,
+        text: link.text,
+        href: link.href,
+        outgoing: headerAnalysis.ok ? headerAnalysis.outgoing : null,
+        observed: headerAnalysis.observed,
+        errorMessage: headerAnalysis.ok ? '' : headerAnalysis.message
+      });
+    }
+    const issueMessages = [];
+    const issueCodes = [];
     if (links.length > 1) {
-      return { kind: 'attention', workerKey, requestDocument, links, cancellationComments, actionable: true };
+      issueCodes.push('multiple_outgoing');
+      issueMessages.push(`В поручении ${candidate.cell.RequestNumber} найдено ${links.length} исходящих.`);
     }
-    const attachment = parseReestrDzPrincipalAttachment(requestDocument);
-    const outgoingDocument = await loadReestrDzWssDocument(links[0].href, 'outgoing', links[0].text, workerKey);
-    const outgoing = parseReestrDzOutgoingHeader(outgoingDocument, links[0].text);
-    if (normalizeReestrDzText(outgoing.number) === normalizeReestrDzText(candidate.cell.RequestNumber)) {
-      throw new Error(`Полученный номер исходящего совпал с номером поручения ${candidate.cell.RequestNumber}; сохранение остановлено для ручной проверки.`);
+    if (!attachmentAnalysis.ok) {
+      issueCodes.push(attachmentAnalysis.code);
+      issueMessages.push(attachmentAnalysis.message);
     }
-    return { kind: 'found', workerKey, requestDocument, links, cancellationComments, attachment, outgoing, actionable: true };
+    outgoingOptions.forEach((option) => {
+      if (option.outgoing) return;
+      issueCodes.push('outgoing_identity_mismatch');
+      issueMessages.push(option.errorMessage);
+    });
+    const onlyOutgoing = outgoingOptions.length === 1 ? outgoingOptions[0].outgoing : null;
+    if (onlyOutgoing && normalizeReestrDzText(onlyOutgoing.number) === normalizeReestrDzText(candidate.cell.RequestNumber)) {
+      issueCodes.push('outgoing_equals_request');
+      issueMessages.push(`Полученный номер исходящего совпал с номером поручения ${candidate.cell.RequestNumber}.`);
+    }
+    if (issueCodes.length) {
+      return {
+        kind: 'manual',
+        workerKey,
+        requestDocument,
+        links,
+        cancellationComments,
+        attachmentAnalysis,
+        outgoingOptions,
+        issue: {
+          codes: Array.from(new Set(issueCodes)),
+          message: Array.from(new Set(issueMessages.filter(Boolean))).join(' '),
+          responsibleName: attachmentAnalysis.responsibleName,
+          completedDecisions: attachmentAnalysis.completedDecisions,
+          suggestedDecisionIndex: attachmentAnalysis.suggestedDecisionIndex,
+          suggestedOutgoingIndex: outgoingOptions.length === 1 ? 0 : -1
+        },
+        actionable: true
+      };
+    }
+    return {
+      kind: 'found',
+      workerKey,
+      requestDocument,
+      links,
+      cancellationComments,
+      attachment: {
+        date: attachmentAnalysis.date,
+        responsibleName: attachmentAnalysis.responsibleName,
+        decisionUser: attachmentAnalysis.decisionUser
+      },
+      outgoing: onlyOutgoing,
+      outgoingOptions,
+      actionable: true
+    };
+  }
+
+  function buildReestrDzPrincipalManualInspection(candidate, inspection, message, code) {
+    const requestDocument = inspection && inspection.requestDocument;
+    const attachmentAnalysis = inspection && inspection.attachmentAnalysis
+      ? inspection.attachmentAnalysis
+      : analyzeReestrDzPrincipalAttachment(requestDocument || {});
+    return {
+      ...(inspection || {}),
+      kind: 'manual',
+      requestDocument,
+      links: inspection && Array.isArray(inspection.links) ? inspection.links : [],
+      outgoingOptions: inspection && Array.isArray(inspection.outgoingOptions)
+        ? inspection.outgoingOptions
+        : (inspection && inspection.outgoing ? [{
+          index: 0,
+          text: inspection.outgoing.number,
+          href: inspection.links && inspection.links[0] && inspection.links[0].href || '',
+          outgoing: inspection.outgoing,
+          observed: [inspection.outgoing],
+          errorMessage: ''
+        }] : []),
+      attachmentAnalysis,
+      issue: {
+        codes: Array.from(new Set([
+          ...(inspection && inspection.issue && Array.isArray(inspection.issue.codes) ? inspection.issue.codes : []),
+          code
+        ].filter(Boolean))),
+        message: [inspection && inspection.issue && inspection.issue.message, message].map(normalizeReestrDzText).filter(Boolean).join(' '),
+        responsibleName: attachmentAnalysis.responsibleName,
+        completedDecisions: attachmentAnalysis.completedDecisions || [],
+        suggestedDecisionIndex: attachmentAnalysis.suggestedDecisionIndex,
+        suggestedOutgoingIndex: inspection && inspection.issue && Number.isInteger(inspection.issue.suggestedOutgoingIndex)
+          ? inspection.issue.suggestedOutgoingIndex
+          : ((inspection && inspection.outgoing) ? 0 : -1)
+      },
+      actionable: true,
+      candidateId: candidate && candidate.id
+    };
+  }
+
+  async function waitForReestrDzPrincipalReview(run) {
+    while (true) {
+      await waitForReestrDzPrincipalResume(run);
+      const response = await sendRuntimeMessage({ action: 'REESTR_DZ_WRITE_OFF_POLL_REVIEW' });
+      if (response && response.success && response.status === 'done') {
+        const mode = ['principal_confirm', 'principal_skip', 'principal_retry'].includes(response.mode)
+          ? response.mode
+          : 'principal_retry';
+        return { mode, ...(response.fields || {}) };
+      }
+      if (response && response.success && response.status === 'cancelled') {
+        throw new Error('Ручная проверка исходящего остановлена пользователем.');
+      }
+      if (!response || response.success === false) throw new Error('Вкладка ручной проверки была закрыта или потеряла связь с Пирамидой.');
+      await new Promise((resolve) => window.setTimeout(resolve, 500));
+    }
+  }
+
+  function isValidReestrDzManualDate(value) {
+    const date = normalizeReestrDzText(value);
+    return /^\d{2}\.\d{2}\.\d{4}$/.test(date) && parseReestrDzDate(date) !== null;
+  }
+
+  async function processReestrDzPrincipalManualIssue(run, candidate, inspection, liveCell) {
+    let currentInspection = inspection;
+    while (true) {
+      await showReestrDzPrincipalCandidate(run, candidate, true);
+      updateReestrDzPrincipalStage(
+        run,
+        `Открываю поручение ${candidate.cell.RequestNumber} для ручной проверки…`,
+        normalizeReestrDzText(currentInspection && currentInspection.issue && currentInspection.issue.message)
+      );
+      const outgoingOptions = Array.isArray(currentInspection.outgoingOptions) ? currentInspection.outgoingOptions : [];
+      const issue = currentInspection.issue || {};
+      const requestDocument = currentInspection.requestDocument || {};
+      const requestReviewDocument = {
+        type: 'request',
+        label: 'Поручение',
+        text: candidate.cell.RequestNumber,
+        href: requestDocument.url || new URL(`/api/wss/doclink/redirect?RegNumber=${encodeURIComponent(candidate.cell.RequestNumber)}`, window.location.origin).toString()
+      };
+      const outgoingDocuments = outgoingOptions.filter((item) => item && item.href).map((item) => ({
+        type: 'outgoing',
+        label: 'Исходящий',
+        text: item.text,
+        href: item.href
+      }));
+      const reviewDocuments = outgoingDocuments.length ? outgoingDocuments : [requestReviewDocument];
+      const opened = await sendRuntimeMessage({
+        action: 'REESTR_DZ_WRITE_OFF_OPEN_REVIEW',
+        data: {
+          reviewType: 'principal_issue',
+          rowId: candidate.id,
+          depid: run.department && run.department.depid || '',
+          progressText: `${run.currentIndex + 1} / ${run.candidates.length}`,
+          requestNumber: candidate.cell.RequestNumber,
+          errorMessage: issue.message,
+          issueCodes: issue.codes || [],
+          responsibleName: issue.responsibleName,
+          completedDecisions: issue.completedDecisions || [],
+          outgoingOptions,
+          currentSendDate: normalizeReestrDzText(liveCell && liveCell.SendDate),
+          currentPrincipalNumber: normalizeReestrDzText(liveCell && liveCell.PrincipalNumber),
+          suggestedOutgoingIndex: Number.isInteger(issue.suggestedOutgoingIndex) && issue.suggestedOutgoingIndex >= 0
+            ? issue.suggestedOutgoingIndex
+            : '',
+          suggestedDecisionIndex: Number.isInteger(issue.suggestedDecisionIndex) && issue.suggestedDecisionIndex >= 0
+            ? issue.suggestedDecisionIndex
+            : '',
+          suggestedAttachmentDate: Number.isInteger(issue.suggestedDecisionIndex) && issue.suggestedDecisionIndex >= 0 &&
+            issue.completedDecisions && issue.completedDecisions[issue.suggestedDecisionIndex]
+            ? issue.completedDecisions[issue.suggestedDecisionIndex].date
+            : '',
+          requestDocument: outgoingDocuments.length ? requestReviewDocument : null,
+          documents: reviewDocuments
+        }
+      });
+      if (!opened || opened.success === false) {
+        throw new Error(`Не удалось открыть поручение для ручной проверки: ${opened && opened.error || 'нет ответа'}.`);
+      }
+      const verification = await waitForReestrDzPrincipalReview(run);
+      if (verification.mode === 'principal_retry') {
+        updateReestrDzPrincipalStage(run, `Повторно проверяю поручение ${candidate.cell.RequestNumber}…`);
+        const refreshed = await inspectReestrDzPrincipalCandidate(run, candidate, currentInspection.workerKey || 'default');
+        if (refreshed.kind !== 'manual') return { retryInspection: refreshed };
+        currentInspection = refreshed;
+        continue;
+      }
+      let currentCell = { ...candidate.cell, ...(liveCell || {}) };
+      const comment = String(verification.comment || '').trim();
+      if (verification.mode === 'principal_skip') {
+        if (normalizeReestrDzText(comment)) {
+          currentCell = await saveReestrDzPrincipalComment(run, candidate, currentCell, comment);
+        }
+        return {
+          result: 'Пропущено вручную',
+          description: comment
+            ? 'Проблема исходящего пропущена пользователем; комментарий сохранён.'
+            : 'Проблема исходящего пропущена пользователем без изменения данных Пирамиды.',
+          cell: currentCell,
+          found: false,
+          saved: false,
+          skipped: true,
+          error: false
+        };
+      }
+      const outgoingIndex = Number.parseInt(String(verification.selectedOutgoingIndex), 10);
+      const selectedOutgoing = Number.isInteger(outgoingIndex) ? outgoingOptions[outgoingIndex] : null;
+      const outgoingNumber = normalizeReestrDzText(verification.principalNumber) || normalizeReestrDzText(selectedOutgoing && selectedOutgoing.outgoing && selectedOutgoing.outgoing.number);
+      const outgoingDate = normalizeReestrDzText(verification.sendDate) || normalizeReestrDzText(selectedOutgoing && selectedOutgoing.outgoing && selectedOutgoing.outgoing.date);
+      const decisionIndex = Number.parseInt(String(verification.selectedDecisionIndex), 10);
+      const selectedDecision = Number.isInteger(decisionIndex) && issue.completedDecisions
+        ? issue.completedDecisions[decisionIndex]
+        : null;
+      const attachmentDate = normalizeReestrDzText(verification.attachmentDate) || normalizeReestrDzText(selectedDecision && selectedDecision.date);
+      if (!outgoingNumber || !isValidReestrDzManualDate(outgoingDate)) {
+        throw new Error('Ручная проверка не вернула корректные номер и дату исходящего.');
+      }
+      if (!isValidReestrDzManualDate(attachmentDate)) {
+        throw new Error('Ручная проверка не вернула корректную фактическую дату прикрепления исходящего.');
+      }
+      const needsPrincipalSave = normalizeReestrDzText(currentCell.SendDate) !== outgoingDate ||
+        normalizeReestrDzText(currentCell.PrincipalNumber) !== outgoingNumber;
+      if (needsPrincipalSave) {
+        currentCell = await saveReestrDzPrincipalInfo(run, candidate, { number: outgoingNumber, date: outgoingDate });
+      }
+      currentCell = await applyReestrDzPrincipalAttachment(run, candidate, currentCell, outgoingDate, {
+        date: attachmentDate,
+        responsibleName: issue.responsibleName || normalizeReestrDzText(selectedDecision && selectedDecision.user)
+      });
+      if (normalizeReestrDzText(comment)) {
+        currentCell = await saveReestrDzPrincipalComment(run, candidate, currentCell, comment);
+      }
+      const decisionDescription = selectedDecision
+        ? `решение «Исполнено» ${selectedDecision.user || 'без сотрудника'} от ${attachmentDate}`
+        : `фактическая дата ${attachmentDate} введена вручную`;
+      return {
+        result: 'Подтверждено вручную',
+        description: `${outgoingNumber} от ${outgoingDate}; ${decisionDescription}${comment ? '; комментарий сохранён' : ''}.`,
+        cell: currentCell,
+        found: true,
+        saved: needsPrincipalSave,
+        skipped: false,
+        error: false
+      };
+    }
   }
 
   async function processReestrDzPrincipalCandidate(run, candidate, preparedInspection = null) {
@@ -3772,6 +4000,22 @@
       if (hasDate && hasNumber) {
         updateReestrDzPrincipalStage(run, `Читаю историю поручения ${candidate.cell.RequestNumber}…`);
         inspection = inspection || await inspectReestrDzPrincipalCandidate(run, candidate, 'default');
+        if (inspection.kind === 'not_found') {
+          inspection = buildReestrDzPrincipalManualInspection(
+            candidate,
+            inspection,
+            `В строке № ${candidate.id} исходящий заполнен, но в поручении ссылка на исходящий не найдена.`,
+            'outgoing_missing_in_request'
+          );
+        }
+        if (inspection.kind === 'manual') {
+          const manualResult = await processReestrDzPrincipalManualIssue(run, candidate, inspection, liveCell);
+          if (manualResult.retryInspection) {
+            inspection = manualResult.retryInspection;
+            continue;
+          }
+          return manualResult;
+        }
         const requestDocument = inspection.requestDocument;
         const attachment = parseReestrDzPrincipalAttachment(requestDocument);
         let enrichedCell = await applyReestrDzPrincipalAttachment(run, candidate, { ...candidate.cell, ...liveCell }, liveCell.SendDate, attachment);
@@ -3789,13 +4033,19 @@
         };
       }
       if (hasDate !== hasNumber) {
-        await showReestrDzPrincipalCandidate(run, candidate, true);
-        pauseReestrDzPrincipalRun(run, {
-          attention: true,
-          message: `Строка № ${candidate.id} заполнена частично. Проверьте её вручную и нажмите «Старт».`
-        });
-        await waitForReestrDzPrincipalResume(run);
-        continue;
+        inspection = inspection || await inspectReestrDzPrincipalCandidate(run, candidate, 'default');
+        inspection = buildReestrDzPrincipalManualInspection(
+          candidate,
+          inspection,
+          `Строка № ${candidate.id} заполнена частично: дата и номер исходящего должны быть заполнены вместе.`,
+          'partial_row'
+        );
+        const manualResult = await processReestrDzPrincipalManualIssue(run, candidate, inspection, liveCell);
+        if (manualResult.retryInspection) {
+          inspection = manualResult.retryInspection;
+          continue;
+        }
+        return manualResult;
       }
 
       updateReestrDzPrincipalStage(run, `Открываю поручение ${candidate.cell.RequestNumber}…`);
@@ -3827,15 +4077,13 @@
           error: false
         };
       }
-      if (links.length > 1) {
-        await showReestrDzPrincipalCandidate(run, candidate, true);
-        pauseReestrDzPrincipalRun(run, {
-          attention: true,
-          message: `В поручении ${candidate.cell.RequestNumber} найдено ${links.length} исходящих. Проверьте строку № ${candidate.id} вручную и нажмите «Старт».`
-        });
-        await waitForReestrDzPrincipalResume(run);
-        inspection = await inspectReestrDzPrincipalCandidate(run, candidate, inspection.workerKey || 'slot-1');
-        continue;
+      if (inspection.kind === 'manual') {
+        const manualResult = await processReestrDzPrincipalManualIssue(run, candidate, inspection, liveCell);
+        if (manualResult.retryInspection) {
+          inspection = manualResult.retryInspection;
+          continue;
+        }
+        return manualResult;
       }
 
       const attachment = inspection.attachment || parseReestrDzPrincipalAttachment(requestDocument);
@@ -6556,6 +6804,184 @@
     }, 0);
   }
 
+  function renderReestrDzPrincipalIssueOverlay(session) {
+    const data = session.data || {};
+    const outgoingOptions = Array.isArray(data.outgoingOptions) ? data.outgoingOptions : [];
+    const completedDecisions = Array.isArray(data.completedDecisions) ? data.completedDecisions : [];
+    const overlay = document.createElement('section');
+    overlay.id = REESTR_DZ_WRITE_OFF_OVERLAY_ID;
+    overlay.className = 'dup-reestr-dz-principal-ui dup-wo-full-height';
+    overlay.dataset.state = 'error';
+    if (session.position && Number.isFinite(Number(session.position.left)) && Number.isFinite(Number(session.position.top))) {
+      overlay.style.left = `${Number(session.position.left)}px`;
+      overlay.style.top = '8px';
+      overlay.style.right = 'auto';
+    }
+    overlay.innerHTML = `
+      <div class="dup-wo-head"><div><strong>Ручная проверка исходящего</strong><small>Реестр № <span data-role="row-id">—</span> · <span data-role="progress">—</span></small></div><button type="button" class="dup-wo-close" data-action="close" aria-label="Остановить проверку">×</button></div>
+      <div class="dup-wo-body">
+        <div class="dup-wo-mismatch" data-role="mismatch"></div>
+        <dl class="dup-wo-grid">
+          <dt>Поручение</dt><dd data-role="request">—</dd>
+          <dt>Ответственный</dt><dd data-role="responsible">—</dd>
+        </dl>
+        <div class="dup-wo-substitute" data-panel="outgoing">
+          <strong>Исходящий документ</strong>
+          <select name="selectedOutgoingIndex" aria-label="Выбранный исходящий"><option value="">Выберите исходящий</option></select>
+          <small>При нескольких документах выбор обязателен. Номер и дата ниже остаются редактируемыми.</small>
+        </div>
+        <div class="dup-wo-form">
+          <div class="dup-wo-field"><label for="dup-principal-manual-number">Номер исходящего</label><input id="dup-principal-manual-number" name="principalNumber" autocomplete="off"></div>
+          <div class="dup-wo-field"><label for="dup-principal-manual-send-date">Дата исходящего</label><input id="dup-principal-manual-send-date" name="sendDate" inputmode="numeric" placeholder="ДД.ММ.ГГГГ"></div>
+        </div>
+        <div class="dup-wo-substitute" data-panel="decision">
+          <strong>Решение «Исполнено»</strong>
+          <select name="selectedDecisionIndex" aria-label="Выбранное решение"><option value="">Выберите решение</option></select>
+          <small>Можно подтвердить решение другого сотрудника. При выборе дата подставится автоматически.</small>
+          <strong class="dup-wo-substitute-comment-label">Фактическая дата прикрепления исходящего</strong>
+          <input name="attachmentDate" inputmode="numeric" placeholder="ДД.ММ.ГГГГ">
+        </div>
+        <div class="dup-wo-comment-mode">
+          <label for="dup-principal-manual-comment">Комментарий к реестру</label>
+          <textarea id="dup-principal-manual-comment" name="manualComment" placeholder="Необязательно"></textarea>
+          <div class="dup-wo-comment-hint">Пустое поле не изменяет комментарий Пирамиды.</div>
+        </div>
+        <div class="dup-wo-error" data-role="error"></div>
+        <div class="dup-wo-actions">
+          <button type="button" data-action="retry-principal">Повторить проверку</button>
+          <button type="button" data-action="skip-principal">Пропустить строку</button>
+          <button type="button" data-action="confirm-principal">Подтвердить</button>
+        </div>
+      </div>`;
+    const set = (role, value) => {
+      const element = overlay.querySelector(`[data-role="${role}"]`);
+      if (element instanceof HTMLElement) element.textContent = normalizeReestrDzText(value) || '—';
+    };
+    set('row-id', data.rowId);
+    set('progress', data.progressText);
+    set('mismatch', data.errorMessage);
+    set('request', data.requestNumber);
+    set('responsible', data.responsibleName || 'не определён');
+    const outgoingSelect = overlay.querySelector('[name="selectedOutgoingIndex"]');
+    const decisionSelect = overlay.querySelector('[name="selectedDecisionIndex"]');
+    const numberInput = overlay.querySelector('[name="principalNumber"]');
+    const sendDateInput = overlay.querySelector('[name="sendDate"]');
+    const attachmentDateInput = overlay.querySelector('[name="attachmentDate"]');
+    const commentInput = overlay.querySelector('[name="manualComment"]');
+    const errorElement = overlay.querySelector('[data-role="error"]');
+    outgoingOptions.forEach((item, index) => {
+      if (!(outgoingSelect instanceof HTMLSelectElement)) return;
+      const option = document.createElement('option');
+      option.value = String(index);
+      const parsed = item && item.outgoing;
+      option.textContent = parsed
+        ? `${parsed.number} от ${parsed.date}`
+        : `${normalizeReestrDzText(item && item.text) || `Исходящий ${index + 1}`} — реквизиты требуют проверки`;
+      outgoingSelect.appendChild(option);
+    });
+    completedDecisions.forEach((item, index) => {
+      if (!(decisionSelect instanceof HTMLSelectElement)) return;
+      const option = document.createElement('option');
+      option.value = String(index);
+      option.textContent = `${item.date || 'дата не определена'}${item.time ? ` ${item.time}` : ''} — ${item.user || 'сотрудник не определён'}`;
+      decisionSelect.appendChild(option);
+    });
+    const initialFields = session.fields || {};
+    if (outgoingSelect instanceof HTMLSelectElement) outgoingSelect.value = String(initialFields.selectedOutgoingIndex ?? '');
+    if (decisionSelect instanceof HTMLSelectElement) decisionSelect.value = String(initialFields.selectedDecisionIndex ?? '');
+    if (numberInput instanceof HTMLInputElement) numberInput.value = String(initialFields.principalNumber || '');
+    if (sendDateInput instanceof HTMLInputElement) sendDateInput.value = String(initialFields.sendDate || '');
+    if (attachmentDateInput instanceof HTMLInputElement) attachmentDateInput.value = String(initialFields.attachmentDate || '');
+    if (commentInput instanceof HTMLTextAreaElement) commentInput.value = String(initialFields.comment || '');
+    const readFields = () => ({
+      orderDate: '',
+      orderNumber: '',
+      selectedOutgoingIndex: outgoingSelect instanceof HTMLSelectElement ? outgoingSelect.value : '',
+      selectedDecisionIndex: decisionSelect instanceof HTMLSelectElement ? decisionSelect.value : '',
+      principalNumber: numberInput instanceof HTMLInputElement ? numberInput.value.trim() : '',
+      sendDate: sendDateInput instanceof HTMLInputElement ? sendDateInput.value.trim() : '',
+      attachmentDate: attachmentDateInput instanceof HTMLInputElement ? attachmentDateInput.value.trim() : '',
+      comment: commentInput instanceof HTMLTextAreaElement ? commentInput.value.trim() : ''
+    });
+    const persist = () => {
+      const fields = readFields();
+      persistReestrDzWriteOffDraft(session, fields);
+      return sendRuntimeMessage({ action: 'REESTR_DZ_WRITE_OFF_UPDATE_REVIEW', data: { mode: 'principal_confirm', fields } });
+    };
+    const applyOutgoingSelection = () => {
+      const index = outgoingSelect instanceof HTMLSelectElement ? Number.parseInt(outgoingSelect.value, 10) : -1;
+      const selected = Number.isInteger(index) ? outgoingOptions[index] : null;
+      if (selected && selected.outgoing) {
+        if (numberInput instanceof HTMLInputElement) numberInput.value = selected.outgoing.number || '';
+        if (sendDateInput instanceof HTMLInputElement) sendDateInput.value = selected.outgoing.date || '';
+      }
+      if (errorElement instanceof HTMLElement) errorElement.textContent = '';
+      void persist();
+    };
+    const applyDecisionSelection = () => {
+      const index = decisionSelect instanceof HTMLSelectElement ? Number.parseInt(decisionSelect.value, 10) : -1;
+      const selected = Number.isInteger(index) ? completedDecisions[index] : null;
+      if (selected && isValidReestrDzManualDate(selected.date) && attachmentDateInput instanceof HTMLInputElement) {
+        attachmentDateInput.value = selected.date;
+      }
+      if (errorElement instanceof HTMLElement) errorElement.textContent = '';
+      void persist();
+    };
+    const finish = async (mode) => {
+      const fields = readFields();
+      if (mode === 'principal_confirm') {
+        if (outgoingOptions.length && !Number.isInteger(Number.parseInt(fields.selectedOutgoingIndex, 10))) {
+          if (errorElement instanceof HTMLElement) errorElement.textContent = 'Выберите исходящий документ.';
+          outgoingSelect?.focus();
+          return;
+        }
+        if (!fields.principalNumber || !isValidReestrDzManualDate(fields.sendDate)) {
+          if (errorElement instanceof HTMLElement) errorElement.textContent = 'Укажите корректные номер и дату исходящего.';
+          return;
+        }
+        if (!isValidReestrDzManualDate(fields.attachmentDate)) {
+          if (errorElement instanceof HTMLElement) errorElement.textContent = 'Выберите решение или укажите фактическую дату прикрепления.';
+          return;
+        }
+      }
+      const response = await sendRuntimeMessage({ action: 'REESTR_DZ_WRITE_OFF_FINISH_REVIEW', data: { mode, fields } });
+      if (!response || response.success === false) {
+        if (errorElement instanceof HTMLElement) errorElement.textContent = 'Не удалось передать результат проверки в Пирамиду.';
+      } else {
+        clearReestrDzWriteOffDraft();
+      }
+    };
+    outgoingSelect?.addEventListener('change', applyOutgoingSelection);
+    decisionSelect?.addEventListener('change', applyDecisionSelection);
+    [numberInput, sendDateInput, attachmentDateInput, commentInput].forEach((input) => {
+      input?.addEventListener('input', () => {
+        if (errorElement instanceof HTMLElement) errorElement.textContent = '';
+        void persist();
+      });
+    });
+    overlay.addEventListener('click', (event) => {
+      const button = event.target instanceof Element ? event.target.closest('[data-action]') : null;
+      if (!(button instanceof HTMLButtonElement)) return;
+      if (button.dataset.action === 'confirm-principal') void finish('principal_confirm');
+      if (button.dataset.action === 'skip-principal') void finish('principal_skip');
+      if (button.dataset.action === 'retry-principal') void finish('principal_retry');
+      if (button.dataset.action === 'close' && window.confirm('Остановить ручную проверку исходящих и вернуться в Пирамиду?')) {
+        clearReestrDzWriteOffDraft();
+        void sendRuntimeMessage({ action: 'REESTR_DZ_WRITE_OFF_STOP_REVIEW' });
+      }
+    });
+    makeReestrDzWriteOffOverlayDraggable(overlay, (position) => {
+      session.position = position;
+      reestrDzWriteOffReviewState.position = position;
+      persistReestrDzWriteOffDraft(session, readFields());
+      void sendRuntimeMessage({ action: 'REESTR_DZ_WRITE_OFF_UPDATE_REVIEW', data: { position } });
+    });
+    (document.body || document.documentElement).appendChild(overlay);
+    if (outgoingSelect instanceof HTMLSelectElement && outgoingSelect.value) applyOutgoingSelection();
+    if (decisionSelect instanceof HTMLSelectElement && decisionSelect.value) applyDecisionSelection();
+    highlightReestrDzWriteOffText('', '', [data.responsibleName, ...completedDecisions.map((item) => item && item.user), 'Исполнено']);
+  }
+
   function renderReestrDzWriteOffDecisionMismatchOverlay(session) {
     const data = session.data || {};
     const overlay = document.createElement('section');
@@ -6737,6 +7163,10 @@
     document.getElementById(REESTR_DZ_WRITE_OFF_OVERLAY_ID)?.remove();
     reestrDzWriteOffReviewState = session;
     const data = session.data || {};
+    if (data.reviewType === 'principal_issue') {
+      renderReestrDzPrincipalIssueOverlay(session);
+      return;
+    }
     if (data.reviewType === 'outgoing_mismatch') {
       renderReestrDzWriteOffOutgoingMismatchOverlay(session);
       return;
@@ -7207,7 +7637,9 @@
     }
     reestrDzWriteOffReviewState = session;
     const reviewType = String(session.data && session.data.reviewType || '');
-    if (reviewType === 'decision_mismatch') {
+    if (reviewType === 'principal_issue') {
+      // Отдельный оверлей ручной проверки не переключает внутренние панели по mode.
+    } else if (reviewType === 'decision_mismatch') {
       const skipMode = session.mode === 'decision_skip';
       const candidatePanel = overlay.querySelector('[data-panel="candidate"]');
       const skipPanel = overlay.querySelector('[data-panel="skip"]');
@@ -7244,7 +7676,7 @@
     }
     const setInputValue = (name, value) => {
       const input = overlay.querySelector(`[name="${name}"]`);
-      if (input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement) {
+      if (input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement || input instanceof HTMLSelectElement) {
         input.value = String(value || '');
       }
     };
@@ -7252,6 +7684,10 @@
     setInputValue('orderNumber', session.fields && session.fields.orderNumber);
     setInputValue('sendDate', session.fields && session.fields.sendDate);
     setInputValue('principalNumber', session.fields && session.fields.principalNumber);
+    setInputValue('attachmentDate', session.fields && session.fields.attachmentDate);
+    setInputValue('selectedOutgoingIndex', session.fields && session.fields.selectedOutgoingIndex);
+    setInputValue('selectedDecisionIndex', session.fields && session.fields.selectedDecisionIndex);
+    setInputValue('manualComment', session.fields && session.fields.comment);
     setInputValue('skipComment', session.fields && session.fields.comment);
     const pauseButton = overlay.querySelector('[data-action="pause"]');
     if (pauseButton instanceof HTMLButtonElement) pauseButton.textContent = session.paused ? 'Продолжить' : 'Пауза';
@@ -7302,7 +7738,9 @@
         ...cloneReestrDzPrincipalStorageValue(draft.fields, {})
       };
       const reviewType = response.session.data && response.session.data.reviewType;
-      response.session.mode = reviewType === 'decision_mismatch'
+      response.session.mode = reviewType === 'principal_issue'
+        ? (['principal_skip', 'principal_retry'].includes(draft.mode) ? draft.mode : 'principal_confirm')
+        : reviewType === 'decision_mismatch'
         ? (draft.mode === 'decision_skip' ? 'decision_skip' : 'decision_confirm')
         : reviewType === 'outgoing_mismatch' ? 'comment' : (draft.mode === 'comment' ? 'comment' : 'order');
       if (draft.position && typeof draft.position === 'object') response.session.position = cloneReestrDzPrincipalStorageValue(draft.position, null);
@@ -10333,18 +10771,47 @@
 
   function syncDepartmentContainerPageTitle() {
     if (!departmentContainerModeEnabled || !departmentContainersSupported || !isPyramidExtensionPage()) return;
-    const target = getActiveDepartmentContainerTarget();
-    if (!target || !target.title) return;
-    if (document.title !== target.title) {
-      document.title = target.title;
+    const title = DEPARTMENT_CONTAINER_CONFIG[assignedDepartmentContainerId]?.title ||
+      getActiveDepartmentContainerTarget()?.title;
+    if (title && document.title !== title) {
+      document.title = title;
+    }
+  }
+
+  async function syncAssignedDepartmentContainer() {
+    if (!departmentContainersSupported || departmentContainerStatePending) return;
+    departmentContainerStatePending = true;
+    try {
+      const activeLink = document.querySelector(`${SLOWSEARCH_CITIES_LINK_SELECTOR}.active`);
+      const current = getDepartmentLinkDepid(activeLink);
+      const response = await sendRuntimeMessage({ action: 'DEPARTMENT_CONTAINER_CHECK_TAB', current });
+      document.documentElement.toggleAttribute('data-dup-department-container', response?.isolated === true);
+      if (!response?.depid) return;
+      assignedDepartmentContainerId = response.depid;
+      syncDepartmentContainerPageTitle();
+      if (!departmentContainerModeEnabled || !response.switchPending || !current) return;
+      const targetLink = Array.from(document.querySelectorAll(SLOWSEARCH_CITIES_LINK_SELECTOR))
+        .find((link) => getDepartmentLinkDepid(link) === response.depid);
+      const targetUrl = targetLink && buildDepartmentNavigationUrl(targetLink);
+      if (!targetUrl || new URL(targetUrl, window.location.origin).origin !== window.location.origin) return;
+      const claim = await sendRuntimeMessage({
+        action: 'DEPARTMENT_CONTAINER_CHECK_TAB',
+        current,
+        claim: response.depid
+      });
+      if (claim?.switchPending) window.location.assign(targetUrl);
+    } finally {
+      departmentContainerStatePending = false;
     }
   }
 
   function scheduleDepartmentContainerTitleSync() {
-    window.setTimeout(syncDepartmentContainerPageTitle, 0);
-    window.setTimeout(syncDepartmentContainerPageTitle, 500);
-    window.setTimeout(syncDepartmentContainerPageTitle, 1500);
-    window.setTimeout(syncDepartmentContainerPageTitle, 4000);
+    for (const delay of [0, 500, 1500, 4000]) {
+      window.setTimeout(() => {
+        syncDepartmentContainerPageTitle();
+        void syncAssignedDepartmentContainer();
+      }, delay);
+    }
   }
 
   async function openDepartmentContainerTab(targetLink, targetUrlValue = '') {
@@ -10357,6 +10824,10 @@
       action: 'DEPARTMENT_CONTAINER_OPEN_TAB',
       data: target
     });
+    if (response?.preventFallback) {
+      window.alert(response.error || 'Не удалось открыть контейнер департамента.');
+      return true;
+    }
     return !!(response && response.success === true);
   }
 
@@ -10394,6 +10865,10 @@
     if (!isPyramidExtensionPage()) return;
 
     document.addEventListener('click', handleDepartmentContainerClick, true);
+    if (document.head) {
+      const titleObserver = new MutationObserver(syncDepartmentContainerPageTitle);
+      titleObserver.observe(document.head, { subtree: true, childList: true, characterData: true });
+    }
     chrome.storage.local.get([DEPARTMENT_CONTAINER_MODE_STORAGE_KEY], (settings) => {
       departmentContainerModeEnabled = settings[DEPARTMENT_CONTAINER_MODE_STORAGE_KEY] !== false;
       void refreshDepartmentContainersSupport().then(() => {
@@ -17977,6 +18452,19 @@
       if (!message || message.action !== 'show_confirmation_modal_in_tab') {
           return false;
       }
+
+      // Временно отключаем окно подтверждения:
+      // автоматически выполняем действие "Пропустить"
+      chrome.runtime.sendMessage({
+          action: 'cancel_pending_action',
+          data: {
+              path: message.data?.path,
+              edocid: message.data?.edocid
+          }
+      });
+
+      sendResponse({ success: true });
+      return false;
 
       // Удаляем старые модалки, если они есть
       const existingModal = document.getElementById('extension-confirmation-modal-container');

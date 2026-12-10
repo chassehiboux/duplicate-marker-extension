@@ -56,6 +56,7 @@ def create_minimal_manifest(version, target_browser='chrome'):
             "scripts": [
                 "SupabaseSync/supabase_sync.js",
                 "IdCardServiceInfo/status_lookup_background.js",
+                "StageTimer/department_conflicts.js",
                 "StageTimer/timer_background.js"
             ]
         }
@@ -326,6 +327,7 @@ def main():
             
             # Копируем все необходимые файлы
             shutil.copy(os.path.join(SOURCE_DIR, 'StageTimer', 'timer_content.js'), os.path.join(build_dir, 'StageTimer'))
+            shutil.copy(os.path.join(SOURCE_DIR, 'StageTimer', 'department_conflicts.js'), os.path.join(build_dir, 'StageTimer'))
             shutil.copy(os.path.join(SOURCE_DIR, 'StageTimer', 'incident_frame_content.js'), os.path.join(build_dir, 'StageTimer'))
             shutil.copy(os.path.join(SOURCE_DIR, 'StageTimer', 'timer_styles.css'), os.path.join(build_dir, 'StageTimer'))
             copy_timer_background(

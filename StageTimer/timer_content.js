@@ -2476,11 +2476,13 @@
 
     function reportActiveDepartmentState() {
         const state = getActiveDepartmentState();
-        if (!state) return;
         try {
             chrome.runtime.sendMessage({
                 action: "STAGE_TIMER_DEPARTMENT_STATE",
-                data: state
+                data: state && {
+                    ...state,
+                    chromiumContainer: document.documentElement.hasAttribute("data-dup-department-container")
+                }
             });
         } catch (e) {
             // ignore
@@ -2489,12 +2491,11 @@
 
     function updateDepartmentConflictAlert(data) {
         const rawEntries = data && Array.isArray(data.entries) ? data.entries : [];
-        const isTestHost = window.location.hostname === TEST_HOST;
         const unique = new Map();
         rawEntries.forEach((entry) => {
             const depid = String(entry && entry.depid || "").trim();
             const host = String(entry && entry.host || "").trim();
-            if (!depid || unique.has(depid) || (host === TEST_HOST) !== isTestHost) return;
+            if (!depid || unique.has(depid)) return;
             unique.set(depid, {
                 depid,
                 label: normalizeDepartmentName(entry && entry.label),

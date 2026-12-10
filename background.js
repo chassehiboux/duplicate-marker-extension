@@ -8,6 +8,12 @@ try {
     importScripts('GoogleSheets/problem_picker_background.js');
     importScripts('IdCardServiceInfo/status_lookup_background.js');
     importScripts('FsspRegistrySearch/fssp_registry_search_background.js');
+    importScripts('StageTimer/department_conflicts.js');
+    importScripts(
+        'department_containers_catalog.js',
+        'DepartmentContainers/engine/worker.js',
+        'department_containers_chromium.js'
+    );
     // importScripts('StageTimer/telemetry_background.js'); // Логика интегрирована внутрь
 } catch (e) {
     console.error("Ошибка импорта скриптов в background.js:", e);
@@ -342,6 +348,8 @@ async function ensureDepartmentContainer(target) {
 }
 
 function createTabAsync(createProperties) {
+    const chromium = globalThis.DupDepartmentChromium;
+    if (chromium) return chromium.createInternalTab(createProperties);
     return new Promise((resolve, reject) => {
         try {
             chrome.tabs.create(createProperties, (tab) => {
@@ -360,7 +368,9 @@ function createTabAsync(createProperties) {
     });
 }
 
-function updateTabAsync(tabId, updateProperties) {
+function updateTabAsync(tabId, updateProperties, openerTabId) {
+    const chromium = globalThis.DupDepartmentChromium;
+    if (chromium) return chromium.updateInternalTab(tabId, updateProperties, openerTabId);
     return new Promise((resolve, reject) => {
         try {
             chrome.tabs.update(tabId, updateProperties, (tab) => {
@@ -1862,9 +1872,6 @@ const BIG_DEBTORS_MAP = {
 const STAGE_MAX_WAITING_SEC = 2 * 60 * 60; // Жесткий лимит ожидания стадии: 2 часа.
 let stageRequests = {}; // requestId -> { startTime, tabId, loadType, requestUrl }
 let stageSessions = {}; // tabId -> { sessionId, baseName, userName, departmentName, stageName, loadType, requestUrl, version, startEpochMs }
-const STAGE_DEPARTMENT_STATE_TTL_MS = 10000;
-let stageDepartmentStates = {}; // tabId -> { depid, label, host, pageUrl, updatedAt }
-
 function sendStageTabMessageQuiet(tabId, message) {
     if (!Number.isInteger(tabId)) return;
     chrome.tabs.sendMessage(tabId, message, () => {
@@ -1872,49 +1879,6 @@ function sendStageTabMessageQuiet(tabId, message) {
             // Вкладка могла быть закрыта или не содержать content script таймера.
         }
     });
-}
-
-function broadcastStageDepartmentConflicts() {
-    const now = Date.now();
-    Object.keys(stageDepartmentStates).forEach((tabId) => {
-        const state = stageDepartmentStates[tabId];
-        if (!state || (now - state.updatedAt) > STAGE_DEPARTMENT_STATE_TTL_MS) {
-            delete stageDepartmentStates[tabId];
-        }
-    });
-
-    const states = Object.values(stageDepartmentStates);
-    const uniqueDepids = new Set(states.map((state) => state.depid));
-    const payload = {
-        conflict: uniqueDepids.size > 1,
-        entries: states.map((state) => ({
-            depid: state.depid,
-            label: state.label,
-            host: state.host
-        }))
-    };
-
-    states.forEach((state) => {
-        sendStageTabMessageQuiet(state.tabId, {
-            action: "STAGE_TIMER_DEPARTMENT_CONFLICT",
-            data: payload
-        });
-    });
-}
-
-function updateStageDepartmentState(tabId, data) {
-    if (!Number.isInteger(tabId)) return;
-    const depid = String(data && data.depid || "").trim();
-    if (!depid) return;
-    stageDepartmentStates[tabId] = {
-        tabId,
-        depid,
-        label: String(data && data.label || depid).replace(/\s+/g, " ").trim() || depid,
-        host: String(data && data.host || "").trim(),
-        pageUrl: String(data && data.pageUrl || "").trim(),
-        updatedAt: Date.now()
-    };
-    broadcastStageDepartmentConflicts();
 }
 
 function parseStageDurationSec(rawDuration) {
@@ -2443,7 +2407,7 @@ async function loadReestrDzWssDataInWorker(sourceTab, url, kind, expectedNumber,
                             cancellationDecisions: readCancellationDecisions(historyTable)
                         };
                     }
-                    if (!responsibleLabel || !historyTable) {
+                    if (!historyTable) {
                         return { ...base, success: false, pending: true, error: 'WSS_REQUEST_AUDIT_DATA_LOADING' };
                     }
                     const completedDecisions = Array.from(historyTable.querySelectorAll('tr')).map((row) => {
@@ -2473,6 +2437,15 @@ async function loadReestrDzWssDataInWorker(sourceTab, url, kind, expectedNumber,
                     const matchingHeaders = expected
                         ? headers.filter((header) => header === expected || header.startsWith(`${expected} (`))
                         : headers;
+                    if (!matchingHeaders.length && headers.length) {
+                        return {
+                            ...base,
+                            success: true,
+                            expectedNumber: expected,
+                            headers,
+                            identityMismatch: true
+                        };
+                    }
                     if (!matchingHeaders.length) {
                         return { ...base, success: false, pending: true, error: 'WSS_OUTGOING_IDENTITY_MISMATCH' };
                     }
@@ -2710,7 +2683,9 @@ async function openReestrDzWriteOffReview(sourceTab, rawData) {
         viewerTabIds: [],
         status: 'reviewing',
         paused: false,
-        mode: data.reviewType === 'decision_mismatch'
+        mode: data.reviewType === 'principal_issue'
+            ? 'principal_confirm'
+            : data.reviewType === 'decision_mismatch'
             ? 'decision_confirm'
             : data.reviewType === 'outgoing_mismatch' ? 'comment' : 'order',
         completionMode: '',
@@ -2721,6 +2696,9 @@ async function openReestrDzWriteOffReview(sourceTab, rawData) {
             orderNumber: '',
             sendDate: String(data.currentSendDate || '').trim(),
             principalNumber: String(data.currentPrincipalNumber || '').trim(),
+            attachmentDate: String(data.suggestedAttachmentDate || '').trim(),
+            selectedOutgoingIndex: String(data.suggestedOutgoingIndex ?? '').trim(),
+            selectedDecisionIndex: String(data.suggestedDecisionIndex ?? '').trim(),
             comment: String(data.suggestedComment || data.suggestedDecisionText || data.decision || '').trim()
         },
         position: null,
@@ -2889,10 +2867,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                     orderNumber: data.fields.orderNumber === undefined ? String(session.fields.orderNumber || '') : String(data.fields.orderNumber || '').trim(),
                     sendDate: data.fields.sendDate === undefined ? String(session.fields.sendDate || '') : String(data.fields.sendDate || '').trim(),
                     principalNumber: data.fields.principalNumber === undefined ? String(session.fields.principalNumber || '') : String(data.fields.principalNumber || '').trim(),
+                    attachmentDate: data.fields.attachmentDate === undefined ? String(session.fields.attachmentDate || '') : String(data.fields.attachmentDate || '').trim(),
+                    selectedOutgoingIndex: data.fields.selectedOutgoingIndex === undefined ? String(session.fields.selectedOutgoingIndex || '') : String(data.fields.selectedOutgoingIndex || '').trim(),
+                    selectedDecisionIndex: data.fields.selectedDecisionIndex === undefined ? String(session.fields.selectedDecisionIndex || '') : String(data.fields.selectedDecisionIndex || '').trim(),
                     comment: data.fields.comment === undefined ? String(session.fields.comment || '') : String(data.fields.comment || '').trim()
                 };
             }
-            if (['comment', 'order', 'decision_confirm', 'decision_skip'].includes(data.mode)) session.mode = data.mode;
+            if (['comment', 'order', 'decision_confirm', 'decision_skip', 'principal_confirm', 'principal_skip', 'principal_retry'].includes(data.mode)) session.mode = data.mode;
             if (typeof data.paused === 'boolean') session.paused = data.paused;
             if (data.position && Number.isFinite(Number(data.position.left)) && Number.isFinite(Number(data.position.top))) {
                 session.position = { left: Number(data.position.left), top: Number(data.position.top) };
@@ -2970,7 +2951,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             }
             const fields = request.data && request.data.fields && typeof request.data.fields === 'object' ? request.data.fields : {};
             const requestedMode = request.data && String(request.data.mode || '');
-            const completionMode = ['comment', 'decision_confirm', 'decision_skip'].includes(requestedMode)
+            const completionMode = ['comment', 'decision_confirm', 'decision_skip', 'principal_confirm', 'principal_skip', 'principal_retry'].includes(requestedMode)
                 ? requestedMode
                 : 'order';
             session.fields = {
@@ -2978,6 +2959,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 orderNumber: String(fields.orderNumber || '').trim(),
                 sendDate: String(fields.sendDate || '').trim(),
                 principalNumber: String(fields.principalNumber || '').trim(),
+                attachmentDate: String(fields.attachmentDate || '').trim(),
+                selectedOutgoingIndex: String(fields.selectedOutgoingIndex ?? '').trim(),
+                selectedDecisionIndex: String(fields.selectedDecisionIndex ?? '').trim(),
                 comment: String(fields.comment || '').trim()
             };
             const allowsEmptyOutgoingComment = session.data &&
@@ -3242,8 +3226,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         }
 
         case 'STAGE_TIMER_DEPARTMENT_STATE': {
-            const tabId = getStageTabId(request, sender);
-            updateStageDepartmentState(tabId, request.data || {});
+            void globalThis.DupStageDepartmentConflicts.report(sender, request.data);
             return false;
         }
 
@@ -3336,10 +3319,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         }
 
         case 'DEPARTMENT_CONTAINER_GET_SUPPORT': {
-            sendResponse({
-                success: true,
-                supported: isDepartmentContainerSupported()
-            });
+            const chromium = globalThis.DupDepartmentChromium;
+            sendResponse({ success: true, supported: isDepartmentContainerSupported() || Boolean(chromium) });
             return false;
         }
 
@@ -3359,8 +3340,15 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             }
 
             if (!isDepartmentContainerSupported()) {
-                sendResponse({ success: false, error: 'CONTEXTUAL_IDENTITIES_UNSUPPORTED' });
-                return false;
+                const chromium = globalThis.DupDepartmentChromium;
+                if (!chromium) {
+                    sendResponse({ success: false, error: 'CONTEXTUAL_IDENTITIES_UNSUPPORTED' });
+                    return false;
+                }
+                chromium.openFromPage(target, sender).then(sendResponse, (error) => {
+                    sendResponse({ success: false, error: error.message, preventFallback: true });
+                });
+                return true;
             }
 
             (async () => {
@@ -3467,22 +3455,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             }
 
             const createTab = (properties, allowCookieStoreRetry = true) => {
-                chrome.tabs.create(properties, (tab) => {
-                    if (chrome.runtime.lastError && properties.cookieStoreId && allowCookieStoreRetry) {
-                        const fallbackProperties = { ...properties };
-                        delete fallbackProperties.cookieStoreId;
-                        createTab(fallbackProperties, false);
-                        return;
-                    }
-
-                    if (chrome.runtime.lastError) {
-                        sendResponse({
-                            success: false,
-                            error: chrome.runtime.lastError.message || 'CREATE_TAB_FAILED'
-                        });
-                        return;
-                    }
-
+                createTabAsync(properties).then((tab) => {
                     const targetTabId = tab && Number.isInteger(tab.id) ? tab.id : null;
                     if (!Number.isInteger(targetTabId)) {
                         sendResponse({ success: false, error: 'NO_TARGET_TAB' });
@@ -3495,21 +3468,23 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                     }
                     const key = `${ID_CARD_CHECK_TAB_SESSION_PREFIX}${targetTabId}`;
                     const state = normalizeIdCardCheckTabSession(cardSession, targetTabId);
-                    idCardCheckTabSessionStorage('set', { [key]: state }).then(() => {
-                        chrome.tabs.update(targetTabId, { url: targetUrl }, () => {
-                            if (chrome.runtime.lastError) {
-                                const error = chrome.runtime.lastError.message;
-                                idCardCheckTabSessionStorage('remove', key).catch(() => {});
-                                removeTabAsync(targetTabId).catch(() => {});
-                                sendResponse({ success: false, error });
-                                return;
-                            }
+                    idCardCheckTabSessionStorage('set', { [key]: state })
+                        .then(() => updateTabAsync(targetTabId, { url: targetUrl }, sourceTabId))
+                        .then(() => {
                             sendResponse({ success: true, tabId: targetTabId });
+                        }).catch((error) => {
+                            idCardCheckTabSessionStorage('remove', key).catch(() => {});
+                            removeTabAsync(targetTabId).catch(() => {});
+                            sendResponse({ success: false, error: error.message });
                         });
-                    }).catch((error) => {
-                        removeTabAsync(targetTabId).catch(() => {});
-                        sendResponse({ success: false, error: error.message });
-                    });
+                }, (error) => {
+                    if (properties.cookieStoreId && allowCookieStoreRetry) {
+                        const fallbackProperties = { ...properties };
+                        delete fallbackProperties.cookieStoreId;
+                        createTab(fallbackProperties, false);
+                        return;
+                    }
+                    sendResponse({ success: false, error: error.message || 'CREATE_TAB_FAILED' });
                 });
             };
 
@@ -4379,8 +4354,6 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   }
   sendStageCancelForClosedTab(tabId);
   clearStageRequestsForTab(tabId);
-  delete stageDepartmentStates[tabId];
-  broadcastStageDepartmentConflicts();
 
   if (pendingEdocids[tabId]) {
     addLog(`Вкладка ${tabId} закрыта, удаляю ожидающий edocid: ${pendingEdocids[tabId]}`);

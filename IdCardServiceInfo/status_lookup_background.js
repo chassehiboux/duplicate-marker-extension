@@ -136,7 +136,8 @@
       if (Number.isInteger(sender.tab.windowId)) createOptions.windowId = sender.tab.windowId;
       // Firefox: поиск проходит в том же контейнере и с той же сессией.
       if (sender.tab.cookieStoreId) createOptions.cookieStoreId = sender.tab.cookieStoreId;
-      const tab = await apiCall(chrome.tabs, 'create', createOptions);
+      const chromium = globalThis.DupDepartmentChromium;
+      const tab = await (chromium ? chromium.createInternalTab(createOptions) : apiCall(chrome.tabs, 'create', createOptions));
       workerTabId = tab.id;
       await waitForTab(workerTabId);
       const results = await apiCall(chrome.scripting, 'executeScript', {

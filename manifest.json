@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Помощник по Пирамиде",
-  "version": "2.0.76",
+  "version": "2.0.80",
   "description": "Авто-режим + Проверка ИНН/Смерти + Мониторинг скорости стадий",
   "permissions": [
     "activeTab",
@@ -12,6 +12,11 @@
     "sidePanel",
     "webRequest",
     "declarativeNetRequest",
+    "tabGroups",
+    "webNavigation",
+    "browsingData",
+    "sessions",
+    "contextMenus",
     "notifications",
     "tabs",
     "alarms",
@@ -34,6 +39,11 @@
         "id": "pyramid_redirects",
         "enabled": true,
         "path": "redirector/redirect_rules.json"
+      },
+      {
+        "id": "pyramid_department_sessions",
+        "enabled": true,
+        "path": "DepartmentContainers/engine/defaults.json"
       }
     ]
   },
@@ -51,18 +61,23 @@
   },
   "content_scripts": [
     {
-      "matches": ["https://pyramid2.vostok-electra.ru/EPGY*"],
-      "js": ["extension_ui_config.js", "EpgUOutlook/content.js"],
+      "matches": [
+        "https://pyramid2.vostok-electra.ru/EPGY*"
+      ],
+      "js": [
+        "extension_ui_config.js",
+        "EpgUOutlook/content.js"
+      ],
       "run_at": "document_idle"
     },
     {
       "matches": [
+        "*://pyrtest.vostok-electra.ru/*",
         "*://pyramid.vostok-electra.ru/*",
         "*://*.pyramid.vostok-electra.ru/*",
         "*://pyramid.nesko-nv.ru/*",
         "*://*.pyramid.nesko-nv.ru/*",
         "*://pyramid-vostok.electra.ru/*",
-        "*://pyrtest.vostok-electra.ru/*",
         "*://*.pyramid-vostok.electra.ru/*"
       ],
       "js": [
@@ -80,6 +95,7 @@
       ],
       "js": [
         "extension_ui_config.js",
+        "department_containers_catalog.js",
         "content.js",
         "ColumnManager/column_manager.js",
         "ColumnManager/global_search_highlight.js",
@@ -150,12 +166,12 @@
     },
     {
       "matches": [
+        "*://pyrtest.vostok-electra.ru/*",
         "*://pyramid.vostok-electra.ru/*",
         "*://*.pyramid.vostok-electra.ru/*",
         "*://pyramid.nesko-nv.ru/*",
         "*://*.pyramid.nesko-nv.ru/*",
         "*://pyramid-vostok.electra.ru/*",
-        "*://pyrtest.vostok-electra.ru/*",
         "*://*.pyramid-vostok.electra.ru/*"
       ],
       "js": [
@@ -166,12 +182,12 @@
     },
     {
       "matches": [
+        "*://pyrtest.vostok-electra.ru/*",
         "*://pyramid.vostok-electra.ru/*",
         "*://*.pyramid.vostok-electra.ru/*",
         "*://pyramid.nesko-nv.ru/*",
         "*://*.pyramid.nesko-nv.ru/*",
         "*://pyramid-vostok.electra.ru/*",
-        "*://pyrtest.vostok-electra.ru/*",
         "*://*.pyramid-vostok.electra.ru/*"
       ],
       "css": [
@@ -187,12 +203,12 @@
     },
     {
       "matches": [
+        "*://pyrtest.vostok-electra.ru/*",
         "*://pyramid.vostok-electra.ru/*",
         "*://*.pyramid.vostok-electra.ru/*",
         "*://pyramid.nesko-nv.ru/*",
         "*://*.pyramid.nesko-nv.ru/*",
         "*://pyramid-vostok.electra.ru/*",
-        "*://pyrtest.vostok-electra.ru/*",
         "*://*.pyramid-vostok.electra.ru/*"
       ],
       "js": [
@@ -203,10 +219,10 @@
     },
     {
       "matches": [
+        "*://pyrtest.vostok-electra.ru/*",
         "*://pyramid.vostok-electra.ru/*",
         "*://*.pyramid.vostok-electra.ru/*",
         "*://pyramid.nesko-nv.ru/*",
-        "*://pyrtest.vostok-electra.ru/*",
         "*://*.pyramid.nesko-nv.ru/*"
       ],
       "css": [
@@ -235,6 +251,10 @@
     }
   ],
   "web_accessible_resources": [
+    {
+      "resources": ["department_container_entry.html"],
+      "matches": ["<all_urls>"]
+    },
     {
       "resources": [
         "reestr_dz_pdf_viewer.html"

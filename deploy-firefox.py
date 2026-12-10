@@ -34,6 +34,7 @@ SIGNING_APPROVAL_TIMEOUT_MS = 30 * 60 * 1000
 ROOT_FILES = [
     'background.js',
     'content.js',
+    'department_containers_catalog.js',
     'extension_ui_config.js',
     'id_card_check_nav_bootstrap.js',
     'popup.html',
@@ -96,6 +97,7 @@ DIR_FILES = {
         'problem_picker_content.js',
     ],
     'StageTimer': [
+        'department_conflicts.js',
         'incident_frame_content.js',
         'screenshot_hotkeys_bridge.js',
         'timer_background.js',
@@ -131,6 +133,7 @@ FIREFOX_BACKGROUND_IMPORTS = [
     'GoogleSheets/problem_picker_background.js',
     'IdCardServiceInfo/status_lookup_background.js',
     'FsspRegistrySearch/fssp_registry_search_background.js',
+    'StageTimer/department_conflicts.js',
 ]
 
 
@@ -471,7 +474,18 @@ def create_firefox_manifest(version, update_manifest_url):
     }
     manifest['permissions'] = [
         permission for permission in manifest.get('permissions', [])
-        if permission not in {'sidePanel', 'debugger', 'nativeMessaging'}
+        if permission not in {
+            'sidePanel', 'debugger', 'nativeMessaging', 'tabGroups', 'webNavigation',
+            'browsingData', 'sessions', 'contextMenus',
+        }
+    ]
+    manifest['web_accessible_resources'] = [
+        entry for entry in manifest.get('web_accessible_resources', [])
+        if 'department_container_entry.html' not in entry.get('resources', [])
+    ]
+    manifest['declarative_net_request']['rule_resources'] = [
+        rule for rule in manifest['declarative_net_request']['rule_resources']
+        if rule['id'] != 'pyramid_department_sessions'
     ]
     for firefox_permission in ('cookies', 'contextualIdentities'):
         if firefox_permission not in manifest['permissions']:

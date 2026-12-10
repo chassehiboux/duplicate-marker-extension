@@ -5,7 +5,7 @@
 // === КОНФИГУРАЦИЯ GOOGLE ТАБЛИЦЫ ===
 // Общие модули: названия ТМ сохраняются отдельно от статистики таймера.
 if (typeof importScripts === 'function') {
-    importScripts('../SupabaseSync/supabase_sync.js', '../IdCardServiceInfo/status_lookup_background.js');
+    importScripts('../SupabaseSync/supabase_sync.js', '../IdCardServiceInfo/status_lookup_background.js', 'department_conflicts.js');
 }
 
 const GOOGLE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzkP1L4n2Qc_GR1RigdEnX1kiG4Hw4eE5V3cDNrm3VV4ZYT8db8yTUUKLng1Pvj4Cp7/exec';
@@ -127,9 +127,6 @@ const BIG_DEBTORS_MAP = {
 const STAGE_MAX_WAITING_SEC = 2 * 60 * 60; // Жесткий лимит ожидания стадии: 2 часа.
 let stageRequests = {}; // requestId -> { startTime, tabId, loadType, requestUrl }
 let stageSessions = {}; // tabId -> { sessionId, baseName, userName, departmentName, stageName, loadType, requestUrl, version, startEpochMs }
-const STAGE_DEPARTMENT_STATE_TTL_MS = 10000;
-let stageDepartmentStates = {}; // tabId -> { depid, label, host, pageUrl, updatedAt }
-
 function sendStageTabMessageQuiet(tabId, message) {
     if (!Number.isInteger(tabId)) return;
     chrome.tabs.sendMessage(tabId, message, () => {
@@ -137,49 +134,6 @@ function sendStageTabMessageQuiet(tabId, message) {
             // Вкладка могла быть закрыта или не содержать content script таймера.
         }
     });
-}
-
-function broadcastStageDepartmentConflicts() {
-    const now = Date.now();
-    Object.keys(stageDepartmentStates).forEach((tabId) => {
-        const state = stageDepartmentStates[tabId];
-        if (!state || (now - state.updatedAt) > STAGE_DEPARTMENT_STATE_TTL_MS) {
-            delete stageDepartmentStates[tabId];
-        }
-    });
-
-    const states = Object.values(stageDepartmentStates);
-    const uniqueDepids = new Set(states.map((state) => state.depid));
-    const payload = {
-        conflict: uniqueDepids.size > 1,
-        entries: states.map((state) => ({
-            depid: state.depid,
-            label: state.label,
-            host: state.host
-        }))
-    };
-
-    states.forEach((state) => {
-        sendStageTabMessageQuiet(state.tabId, {
-            action: "STAGE_TIMER_DEPARTMENT_CONFLICT",
-            data: payload
-        });
-    });
-}
-
-function updateStageDepartmentState(tabId, data) {
-    if (!Number.isInteger(tabId)) return;
-    const depid = String(data && data.depid || "").trim();
-    if (!depid) return;
-    stageDepartmentStates[tabId] = {
-        tabId,
-        depid,
-        label: String(data && data.label || depid).replace(/\s+/g, " ").trim() || depid,
-        host: String(data && data.host || "").trim(),
-        pageUrl: String(data && data.pageUrl || "").trim(),
-        updatedAt: Date.now()
-    };
-    broadcastStageDepartmentConflicts();
 }
 
 function parseStageDurationSec(rawDuration) {
@@ -410,8 +364,7 @@ chrome.webRequest.onErrorOccurred.addListener((details) => {
 // --- Основной обработчик сообщений ---
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if (request.action === 'STAGE_TIMER_DEPARTMENT_STATE') {
-        const tabId = getStageTabId(request, sender);
-        updateStageDepartmentState(tabId, request.data || {});
+        void globalThis.DupStageDepartmentConflicts.report(sender, request.data);
         return false;
     }
 
@@ -557,8 +510,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 chrome.tabs.onRemoved.addListener((tabId) => {
     sendStageCancelForClosedTab(tabId);
     clearStageRequestsForTab(tabId);
-    delete stageDepartmentStates[tabId];
-    broadcastStageDepartmentConflicts();
 });
 
 console.log("Фоновый скрипт StageTimer (v2 POST + Network Monitor) запущен.");
