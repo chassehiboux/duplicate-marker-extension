@@ -9,6 +9,7 @@
   const PAGE_ID = window.location.pathname; 
   const STORAGE_KEY = `jqgrid_settings_${PAGE_ID}`;
   const IS_GLOBAL_SEARCH = /^\/bus\/globalsearch\/?$/i.test(PAGE_ID);
+  const SHOULD_LINK_EDOC_CELLS = IS_GLOBAL_SEARCH || /^\/bus\/slowsearch\/?$/i.test(PAGE_ID);
   const EDOC_CELL_SELECTOR = '.ui-jqgrid-btable tr.jqgrow > td[aria-describedby^="list_"][aria-describedby$="_EDocID"]';
 
   const HIDDEN_CLASS = 'jqgrid-ext-force-hidden';
@@ -129,7 +130,7 @@
   // --- 2. ЛОГИКА РАБОТЫ С ТАБЛИЦЕЙ (CORE) ---
 
   function linkGlobalSearchEDocCells() {
-    if (!IS_GLOBAL_SEARCH) return;
+    if (!SHOULD_LINK_EDOC_CELLS) return;
 
     document.querySelectorAll(EDOC_CELL_SELECTOR).forEach(cell => {
       const id = cell.textContent.trim();
