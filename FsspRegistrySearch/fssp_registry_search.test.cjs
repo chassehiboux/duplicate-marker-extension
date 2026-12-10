@@ -367,6 +367,44 @@ test('stopping within a registry preserves its downloaded pages for continuation
     assert.equal(run.checkedRegistries.size, 1);
 });
 
+test('samples an empty tail and preserves rows with data even under the same status', async () => {
+    const empty = { cell: { Id: '7', StatusName: 'Дело не найдено', FSSPReestrId: '42', AddDate: '10.12.2026', FullName: ' ' } };
+    const total = 12;
+    const records = 22003;
+    const registry = { registryId: '42', typeId: '1' };
+    const notice = { dataset: {}, removeAttribute() {} };
+    const modal = { querySelector: selector => selector.endsWith('-notice') ? notice : null };
+    for (const [scanEmptyTail, laterData] of [[false, false], [false, true], [true, false]]) {
+        const requested = [];
+        const debtor = { ...query('1', {}), collectAll: true };
+        const run = { debtors: [debtor], checkedRegistries: new Set(), controller: new AbortController(),
+            departments: [{}], departmentIndex: 0, scanEmptyTail };
+        context.fetch = async url => {
+            const page = Number(new URL(url).searchParams.get('page'));
+            requested.push(page);
+            const rows = Array(page === total ? 3 : 2000).fill(empty);
+            if (page === 1 || (laterData && page === 8)) {
+                rows[1] = { cell: { ...empty.cell, DNumber: '1' } };
+            }
+            return { ok: true, text: async () => JSON.stringify({ total, records, page, rows }) };
+        };
+        await api.inspectRegistry(registry, run, modal);
+        const positions = [...debtor.matches.values()].map(({ position }) => position);
+        if (scanEmptyTail) {
+            assert.equal(requested.length, total);
+            assert.equal(positions.length, records);
+        } else if (laterData) {
+            assert.equal(run.skippedTailPages, undefined);
+            assert.equal(new Set(requested).size, total);
+            assert.deepEqual(positions, [1, 14001]);
+        } else {
+            assert.deepEqual(requested, [1, 2, 3, 5, 8, 12]);
+            assert.equal(run.skippedTailPages, 6);
+            assert.deepEqual(positions, [1]);
+        }
+    }
+});
+
 test('the same dialog can continue, change filters, restart, and search again after completion', () => {
     const department = { key: 'base|39', active: true };
     const settings = { open: true };
@@ -424,7 +462,14 @@ test('the same dialog can continue, change filters, restart, and search again af
     restarted.checkedRegistries.add('checked');
     ui.controls.complete();
     assert.ok(!filter.disabled && !submit.disabled);
-    assert.equal(ui.controls.search().checkedRegistries.size, 0);
+    const newRun = ui.controls.search();
+    assert.equal(newRun.checkedRegistries.size, 0);
+    newRun.checkedRegistries.add('checked');
+    ui.controls.stop();
+    modal.querySelector('[data-scan-empty-tail]').checked = true;
+    const fullRun = ui.controls.search();
+    assert.equal(fullRun.scanEmptyTail, true);
+    assert.equal(fullRun.checkedRegistries.size, 0);
 });
 
 test('checkpoint converts result Maps and registry Sets to portable JSON', () => {

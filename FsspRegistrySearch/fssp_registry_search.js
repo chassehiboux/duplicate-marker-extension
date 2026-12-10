@@ -12,6 +12,8 @@
     const GRID_STATE_ACTION = 'FSSP_REGISTRY_SEARCH_GET_GRID_STATE';
     const LIST_PAGE_SIZE = 300;
     const DETAIL_PAGE_SIZE = 2000;
+    const MIN_EMPTY_TAIL_PAGES = 8;
+    const REGISTRY_ROW_METADATA = new Set(['Id', 'FSSPReestrId', 'FSSPReestrTypeId', 'StatusName', 'AddDate']);
     const REQUEST_CONCURRENCY = 4;
     const RESULT_PAGE_SIZE = 100;
 
@@ -148,6 +150,7 @@
             version: 1, status, departments: run.departments.map(({ active, ...department }) => department),
             departmentIndex: run.departmentIndex, checkedRegistries: [...run.checkedRegistries],
             registryDepartments: [...(run.registryDepartments || new Map())],
+            scanEmptyTail: !!run.scanEmptyTail, skippedTailPages: run.skippedTailPages || 0,
             filters: run.filters, completed: run.completed, completedDepartments: run.completedDepartments || 0, skipped: run.skipped, errorCount: run.errorCount,
             debtors: run.debtors.map((debtor) => ({ typeId: debtor.typeId, values: debtor.values, collectAll: !!debtor.collectAll, matches: [...debtor.matches] }))
         };
@@ -243,6 +246,7 @@
             const modal = ensureModal();
             resetModal(modal);
             modal.hidden = false;
+            modal.querySelector('[data-scan-empty-tail]').checked = !!state.scanEmptyTail;
             state.filters.forEach((rule) => {
                 const control = modal.querySelector(`[data-registry-filter="${rule.field}"]`);
                 if (!control) return;
@@ -1193,6 +1197,7 @@
                     <details class="dup-fssp-registry-search-settings dup-fssp-registry-search-filter-section" open>
                         <summary>В каких реестрах искать — общие фильтры</summary>
                         <div class="dup-fssp-registry-search-filters"></div>
+                        <label class="dup-fssp-registry-search-collect-all"><input type="checkbox" data-scan-empty-tail>Проверять пустой хвост полностью</label>
                     </details>
                     ${REGISTRY_TYPES.map((type) => `<details class="dup-fssp-registry-search-settings" data-registry-type="${type.id}" open>
                         <summary>${type.name}</summary>
@@ -1297,6 +1302,7 @@
     }
 
     function resetModal(modal) {
+        modal.querySelector('[data-scan-empty-tail]').checked = false;
         modal.querySelectorAll('[data-collect-all]').forEach((input) => { input.checked = false; input.disabled = false; });
         modal.querySelectorAll('.dup-fssp-registry-search-input-table tbody').forEach((tbody) => {
             tbody.replaceChildren();
@@ -1660,7 +1666,8 @@
             const url = URL.createObjectURL(blob);
             const link = document.createElement('a');
             link.href = url;
-            link.download = `Поиск_ИД_в_реестрах_${activeRun.status === 'complete' ? 'полный' : 'частичный'}_${new Date().toISOString().replace(/[:.]/g, '-')}.xlsx`;
+            const full = activeRun.status === 'complete' && !activeRun.skippedTailPages;
+            link.download = `Поиск_ИД_в_реестрах_${full ? 'полный' : 'частичный'}_${new Date().toISOString().replace(/[:.]/g, '-')}.xlsx`;
             modal.appendChild(link);
             try {
                 link.click();
@@ -1824,6 +1831,43 @@
         return { totalPages, registryCount: seenRegistryIds.size };
     }
 
+    function isEmptyRegistryRow(cell) {
+        return normalizeMatchValue(cell?.StatusName) === 'дело не найдено' &&
+            Object.entries(cell).every(([field, value]) => REGISTRY_ROW_METADATA.has(field) || !normalizeText(value));
+    }
+
+    function isEmptyRegistryPage(data, page, progress) {
+        const rowCount = Math.min(DETAIL_PAGE_SIZE, progress.totalRows - (page - 1) * DETAIL_PAGE_SIZE);
+        return rowCount > 0 && Number(data?.records) === progress.totalRows &&
+            Number(data?.total) === progress.totalPages && Number(data?.page) === page &&
+            Array.isArray(data.rows) && data.rows.length === rowCount &&
+            data.rows.every((item) => isEmptyRegistryRow(item?.cell));
+    }
+
+    function appendRegistryPage(data, progress, scanEmptyTail) {
+        if (!Array.isArray(data?.rows)) return;
+        const start = progress.position;
+        data.rows.forEach((item, index) => {
+            const cell = item?.cell && typeof item.cell === 'object' ? item.cell : {};
+            if (!scanEmptyTail && isEmptyRegistryRow(cell)) return;
+            progress.rows.push({ rowId: normalizeText(item?.id || cell.Id), position: start + index, cell });
+        });
+        progress.position += data.rows.length;
+    }
+
+    async function sampleEmptyTail(page, progress, loadPage) {
+        const remaining = progress.totalPages - page;
+        const sample = [page + 1, page + Math.floor(remaining / 3), page + Math.floor(2 * remaining / 3), progress.totalPages];
+        for (const candidate of sample) {
+            const data = await loadPage(candidate, 'проверяю пустой хвост');
+            if (!isEmptyRegistryPage(data, candidate, progress)) {
+                progress.probeAfter = candidate;
+                return 0;
+            }
+        }
+        return remaining - sample.length;
+    }
+
     async function collectRegistryRows(registryId, fingerprint, run, modal) {
         const endpoint = `${LIST_PATH}/${encodeURIComponent(registryId)}/typedata`;
         const baseParams = { _search: false, rows: DETAIL_PAGE_SIZE, page: 1, sidx: 'Id', sord: 'asc' };
@@ -1831,34 +1875,40 @@
         const pending = run.pendingRegistryRows ??= new Map();
         const key = `${fingerprint}:${registryId}`;
         let progress = pending.get(key);
-        if (!progress) {
-            const first = await fetchJson(buildRequestUrl(endpoint, baseParams), signal, run);
+        const loadPage = async (page, action) => {
+            if (page > 1) setNotice(modal, `Реестр ${registryId}: ${action}, часть ${page} из ${progress.totalPages}.`);
+            const data = await fetchJson(buildRequestUrl(endpoint, { ...baseParams, page }), signal, run);
             if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+            return data;
+        };
+        let first;
+        if (!progress) {
+            first = await loadPage(1);
             progress = {
                 totalPages: Math.max(1, Number(first?.total || 1)),
                 totalRows: Math.max(0, Number(first?.records || 0)),
-                nextPage: 2,
-                rows: Array.isArray(first?.rows) ? first.rows.slice() : []
+                nextPage: 1,
+                position: 0,
+                probeAfter: 0,
+                rows: []
             };
             pending.set(key, progress);
         }
         while (progress.nextPage <= progress.totalPages) {
             const page = progress.nextPage;
-            setNotice(modal, `Реестр ${registryId}: загружаю часть ${page} из ${progress.totalPages}.`);
-            const json = await fetchJson(buildRequestUrl(endpoint, { ...baseParams, page }), signal, run);
-            if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
-            if (Array.isArray(json?.rows)) progress.rows.push(...json.rows);
+            const data = page === 1 && first ? first : await loadPage(page, 'загружаю данные');
+            appendRegistryPage(data, progress, run.scanEmptyTail);
             progress.nextPage += 1;
+            if (run.scanEmptyTail || page <= progress.probeAfter || progress.totalPages - page < MIN_EMPTY_TAIL_PAGES ||
+                !isEmptyRegistryPage(data, page, progress)) continue;
+            const skipped = await sampleEmptyTail(page, progress, loadPage);
+            if (!skipped) continue;
+            run.skippedTailPages = (run.skippedTailPages || 0) + skipped;
+            setNotice(modal, `Реестр ${registryId}: пропущено страниц по выборочной проверке пустого хвоста: ${skipped}.`);
+            break;
         }
         pending.delete(key);
-        return {
-            totalRows: progress.totalRows,
-            rows: progress.rows.map((item, position) => ({
-                rowId: normalizeText((item && item.id) || (item && item.cell && item.cell.Id)),
-                position,
-                cell: item && item.cell && typeof item.cell === 'object' ? item.cell : {}
-            }))
-        };
+        return { totalRows: progress.totalRows, rows: progress.rows };
     }
 
     function debtorMatchesCell(debtor, cell) {
@@ -1937,6 +1987,9 @@
 
     function searchOutcome(run) {
         const counts = `Полностью проверено департаментов: ${run.completedDepartments || 0} из ${run.departments.length}. Проверено реестров: ${run.completed || 0}.`;
+        if (run.skippedTailPages) {
+            return `Результат частичный. Пропущено страниц по выборочной проверке пустого хвоста: ${run.skippedTailPages}. Пройдено департаментов: ${run.completedDepartments || 0} из ${run.departments.length}. Обработано реестров: ${run.completed || 0}.`;
+        }
         if (run.status === 'complete') return `Поиск завершён. Результат полный. ${counts}`;
         if (run.status === 'failed') return `Поиск прерван. Результат частичный. ${counts}`;
         if (run.status === 'paused') return `Поиск на паузе. Результат частичный. ${counts}`;
@@ -1990,7 +2043,7 @@
             renderSearchResults(modal, run.debtors, 'Совпадений не найдено.');
             const errorSuffix = run.errorCount ? ` Не удалось прочитать: ${run.errorCount}.` : '';
             setProgress(modal, result.totalPages, result.totalPages, 'Поиск завершён', `${result.registryCount} реестров`);
-            setNotice(modal, `${searchOutcome(run)} Найдено записей: ${found}. Пропущено ранее проверенных реестров: ${run.skipped}.${errorSuffix}`, run.errorCount ? 'error' : 'success');
+            setNotice(modal, `${searchOutcome(run)} Найдено записей: ${found}. Пропущено ранее проверенных реестров: ${run.skipped}.${errorSuffix}`, run.errorCount || run.skippedTailPages ? 'error' : 'success');
             await clearSavedRun().catch((error) => console.warn('[FSSP search cleanup]', error));
         } catch (error) {
             if (isAbortError(error) || run.controller.signal.aborted) return;
@@ -2043,7 +2096,9 @@
         const departments = collectDepartments().filter((department) => selected.includes(department.key));
         if (!departments.length) { setNotice(modal, 'Выберите хотя бы один департамент.', 'error'); return; }
         departments.sort((left, right) => Number(right.active) - Number(left.active));
-        const previous = !restart && ['paused', 'failed'].includes(activeRun?.status) ? activeRun : null;
+        const scanEmptyTail = !!modal.querySelector('[data-scan-empty-tail]').checked;
+        const previous = !restart && ['paused', 'failed'].includes(activeRun?.status) &&
+            !!activeRun.scanEmptyTail === scanEmptyTail ? activeRun : null;
         const sameConditions = previous &&
             searchConditions(filters, debtors, departments) === searchConditions(previous.filters, previous.debtors, previous.departments);
         const run = {
@@ -2051,6 +2106,8 @@
             controller: new AbortController(),
             debtors: sameConditions ? previous.debtors : debtors,
             filters,
+            scanEmptyTail,
+            skippedTailPages: previous?.skippedTailPages ?? 0,
             departments: sameConditions ? previous.departments : departments,
             departmentIndex: sameConditions ? previous.departmentIndex : 0,
             completedDepartments: sameConditions ? previous.completedDepartments : 0,
