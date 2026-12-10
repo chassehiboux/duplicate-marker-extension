@@ -16,6 +16,41 @@
   const SHOULD_LINK_EDOC_CELLS = IS_GLOBAL_SEARCH || /^\/bus\/slowsearch\/?$/i.test(PAGE_ID);
   const EDOC_CELL_SELECTOR = '.ui-jqgrid-btable tr.jqgrow > td[aria-describedby^="list_"][aria-describedby$="_EDocID"]';
 
+  if (searchPath && new URLSearchParams(location.search).get('dup_status_lookup') !== '1') {
+    if (document.readyState === 'complete') {
+      initializeDepartmentFilter();
+    } else {
+      window.addEventListener('load', initializeDepartmentFilter, { once: true });
+    }
+  }
+
+  function initializeDepartmentFilter() {
+    function selectAllDepartments() {
+      const filter = document.querySelector('select#gs_list_Departmentname');
+      if (!filter) return false;
+
+      const allOption = Array.from(filter.options).find(option => option.text.trim() === 'Все');
+      if (!allOption) return false;
+
+      if (!allOption.selected) {
+        allOption.selected = true;
+        filter.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      return true;
+    }
+
+    if (selectAllDepartments()) return;
+
+    const observer = new MutationObserver(() => {
+      if (selectAllDepartments()) {
+        observer.disconnect();
+        clearTimeout(timeout);
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    const timeout = setTimeout(() => observer.disconnect(), 10000);
+  }
+
   const HIDDEN_CLASS = 'jqgrid-ext-force-hidden';
   const VISIBLE_CLASS = 'jqgrid-ext-force-visible';
   const RESIZABLE_HEADER_SELECTOR = '.ui-jqgrid-htable .ui-th-column[id^="list_"]';
