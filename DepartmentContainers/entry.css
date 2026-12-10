@@ -3,6 +3,7 @@
   --paper: light-dark(#f5f2e9, #1d2729);
   --ink: light-dark(#182f34, #eaf3f1);
   --accent: light-dark(#175258, #9be0d5);
+  --button-paper: light-dark(#fffdf6, #263638);
   font: 16px/1.3 "Segoe UI", sans-serif;
 }
 
@@ -14,7 +15,7 @@ body {
 }
 
 main {
-  max-width: 98rem;
+  max-width: 36rem;
   margin-inline: auto;
   border-top: 0.3rem solid var(--accent);
   padding: clamp(0.5rem, 2.2vh, 1.25rem) 0 0;
@@ -32,16 +33,17 @@ h1 {
 
 #departments:not([hidden]) {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: clamp(0.25rem, 0.9vh, 0.55rem);
 }
 
 button {
-  background: light-dark(#fffdf6, #263638);
+  background: var(--button-paper);
   color: var(--ink);
   border: 1px solid var(--accent);
   border-radius: 0.2rem;
-  padding: clamp(0.35rem, 0.9vh, 0.7rem) 0.55rem;
+  min-height: 44px;
+  padding: 0.55rem 0.8rem;
   font: 600 clamp(0.78rem, 2.35vh, 0.98rem)/1.19 "Segoe UI", sans-serif;
   text-align: start;
   overflow-wrap: anywhere;
@@ -51,14 +53,34 @@ button {
 button:hover { background: var(--accent); color: var(--paper); }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 
-@media (min-width: 650px) and (max-width: 900px) {
-  body { padding-inline: 0.75rem; }
-  #departments:not([hidden]) {
-    grid-template-columns: repeat(auto-fit, minmax(7.7rem, 1fr));
-    gap: 0.3rem;
-  }
-  button {
-    font-size: 0.79rem;
-    padding: 0.28rem 0.4rem;
-  }
+body.ny-active.ny-feature-department-picker-enabled {
+  --paper: #eff5f8;
+  --ink: #203d4e;
+  --accent: #244b60;
+  --button-paper: #fff;
+  min-height: 100vh;
+  box-sizing: border-box;
+  background:
+    radial-gradient(ellipse at 18% 0%, #456978 0, transparent 56%),
+    radial-gradient(ellipse at 100% 100%, #2e505c 0, transparent 60%),
+    #142a38;
+}
+
+body.ny-active.ny-feature-department-picker-enabled main {
+  box-sizing: border-box;
+  padding: clamp(1rem, 4vw, 2rem);
+  background: linear-gradient(160deg, #fff 40%, var(--paper));
+  border: 1px solid #c5d6dd;
+  border-top: 3px solid #c8a772;
+  border-radius: 16px;
+  box-shadow: 0 16px 48px rgb(6 23 32 / 30%);
+}
+
+body.ny-active.ny-feature-department-picker-enabled button {
+  border-color: #bdcfd9;
+  border-radius: 8px;
+}
+
+body.ny-active.ny-feature-department-picker-enabled button:hover {
+  border-color: var(--accent);
 }

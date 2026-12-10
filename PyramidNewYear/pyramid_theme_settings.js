@@ -30,7 +30,9 @@
             titleIcons: 'ny-feature-title-icons-enabled',
             titleButtons: 'ny-feature-title-buttons-enabled',
             tabs: 'ny-feature-tabs-enabled',
-            modalGlow: 'ny-feature-modal-glow-enabled'
+            modalGlow: 'ny-feature-modal-glow-enabled',
+            loginPage: 'ny-feature-login-page-enabled',
+            departmentPicker: 'ny-feature-department-picker-enabled'
         })
     });
 
@@ -144,6 +146,16 @@
                     key: 'modalGlow',
                     label: 'Свечение модальных окон',
                     description: 'Подсветка и рамка у модалок.'
+                }),
+                Object.freeze({
+                    key: 'loginPage',
+                    label: 'Страница единого входа',
+                    description: 'Зимний фон, панель с логотипом и кнопка «Войти».'
+                }),
+                Object.freeze({
+                    key: 'departmentPicker',
+                    label: 'Выбор департамента',
+                    description: 'Зимний фон и оформление кнопок выбора департамента.'
                 })
             ])
         })
@@ -179,7 +191,9 @@
                 titleIcons: newYearFeatures.titleIconsEnabled !== false,
                 titleButtons: newYearFeatures.titleButtonsEnabled !== false,
                 tabs: newYearFeatures.tabsEnabled !== false,
-                modalGlow: newYearFeatures.modalGlowEnabled !== false
+                modalGlow: newYearFeatures.modalGlowEnabled !== false,
+                loginPage: newYearFeatures.loginPageEnabled !== false,
+                departmentPicker: newYearFeatures.departmentPickerEnabled !== false
             }
         };
     }

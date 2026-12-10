@@ -2,6 +2,7 @@
 (function() {
     'use strict';
 
+    const isSsoLogin = /^\/login\/pyrsso\/?$/.test(location.pathname);
     let pageGarland;
     let snowContainer;
     let snowTimer;
@@ -46,7 +47,9 @@
         const body = document.body;
         const isEnabled = (feature) => body.classList.contains('ny-active')
             && body.classList.contains(`ny-feature-${feature}-enabled`);
-        if (isEnabled('page-garland')) {
+        const useWinterLogin = isSsoLogin && isEnabled('login-page');
+        body.classList.toggle('ny-login-page', useWinterLogin);
+        if (!useWinterLogin && isEnabled('page-garland')) {
             if (!pageGarland) {
                 pageGarland = createGarlandElement(40);
                 body.prepend(pageGarland);
@@ -55,7 +58,7 @@
             pageGarland?.remove();
             pageGarland = null;
         }
-        if (isEnabled('snowfall')) {
+        if (!useWinterLogin && isEnabled('snowfall')) {
             if (!snowContainer) {
                 snowContainer = document.createElement('div');
                 snowContainer.className = 'ny-element ny-snow-container';

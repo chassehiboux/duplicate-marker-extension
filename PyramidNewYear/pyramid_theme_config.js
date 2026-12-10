@@ -20,7 +20,9 @@
                 // Новогоднее оформление вкладок.
                 tabsEnabled: true,
                 // Свечение модальных окон.
-                modalGlowEnabled: true
+                modalGlowEnabled: true,
+                loginPageEnabled: true,
+                departmentPickerEnabled: true
             }
         },
         spring: {

@@ -190,3 +190,37 @@ body.ny-active.ny-feature-chrome-enabled .ui-dialog-titlebar { border-bottom: no
 .material-switch-newYear > input[type="checkbox"][readonly] + label::after {
     pointer-events: none;
 }
+
+/* Единый вход Пирамиды */
+body.ny-active.ny-login-page {
+    background:
+        radial-gradient(ellipse at 18% 0%, #456978 0, transparent 56%),
+        radial-gradient(ellipse at 100% 100%, #2e505c 0, transparent 60%),
+        #142a38 !important;
+}
+
+body.ny-active.ny-login-page .login-form {
+    box-sizing: border-box;
+    max-width: calc(100% - 2rem);
+    background: linear-gradient(160deg, #fff 50%, #edf5f8) !important;
+    border: 1px solid #c5d6dd;
+    border-top: 3px solid #c8a772;
+    border-radius: 16px;
+    box-shadow: 0 16px 48px rgb(6 23 32 / 30%);
+}
+
+body.ny-active.ny-login-page #pyrSsoLoginForm .ladda-button {
+    min-height: 44px;
+    background-color: #244b60 !important;
+    border-color: #244b60;
+    border-radius: 8px;
+}
+
+body.ny-active.ny-login-page #pyrSsoLoginForm .ladda-button:hover:not(:disabled) {
+    background-color: #173545 !important;
+}
+
+body.ny-active.ny-login-page #pyrSsoLoginForm .ladda-button:focus-visible {
+    outline: 2px solid #244b60;
+    outline-offset: 3px;
+}
