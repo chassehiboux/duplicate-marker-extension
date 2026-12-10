@@ -7,7 +7,11 @@
   
   // Ключ уникален для каждой страницы (по пути URL)
   const PAGE_ID = window.location.pathname; 
-  const STORAGE_KEY = `jqgrid_settings_${PAGE_ID}`;
+  const searchPath = /^\/bus\/(slowsearch|globalsearch)\/?$/i.exec(PAGE_ID);
+  const settingsPath = searchPath ? `/bus/${searchPath[1].toLowerCase()}/`
+    : PAGE_ID === '/ovzid/status/all/' ? '/ovzid/status/all' : PAGE_ID;
+  const STORAGE_KEY = `jqgrid_settings_${settingsPath}`;
+  const LEGACY_STORAGE_KEY = `jqgrid_settings_${settingsPath.endsWith('/') ? settingsPath.slice(0, -1) : `${settingsPath}/`}`;
   const IS_GLOBAL_SEARCH = /^\/bus\/globalsearch\/?$/i.test(PAGE_ID);
   const SHOULD_LINK_EDOC_CELLS = IS_GLOBAL_SEARCH || /^\/bus\/slowsearch\/?$/i.test(PAGE_ID);
   const EDOC_CELL_SELECTOR = '.ui-jqgrid-btable tr.jqgrow > td[aria-describedby^="list_"][aria-describedby$="_EDocID"]';
@@ -33,13 +37,11 @@
   ];
 
   // Состояние (локальное для этой вкладки/страницы)
-  let state = {
-    isEnabled: false,
-    highlightEnabled: false,
-    hiddenColumns: [],
-    columnWidths: {}
-  };
+  let state = defaultState();
+  let pendingWrites = 0;
   let activeResize = null;
+  let activeColumnDrag = null;
+  const originalOrders = new WeakMap();
   const originalWidths = new WeakMap();
 
   // --- 1. CSS СТИЛИ (UI + ЛОГИКА) ---
@@ -75,7 +77,7 @@
 
     /* Само окно */
     .jq-ext-modal {
-      background: #fff; width: 350px; max-height: 80vh;
+      background: #fff; width: min(440px, 94vw); max-height: 80vh;
       border-radius: 8px; box-shadow: 0 4px 15px rgba(0,0,0,0.3);
       display: flex; flex-direction: column; overflow: hidden;
       font-family: sans-serif; font-size: 14px; text-align: left; color: #333;
@@ -111,18 +113,29 @@
     }
     input:checked + .jq-ext-slider { background-color: #2196F3; }
     input:checked + .jq-ext-slider:before { transform: translateX(18px); }
-    .jq-ext-reset-widths { align-self: flex-start; margin-bottom: 10px; }
+    .jq-ext-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
     html.jq-ext-resizing, html.jq-ext-resizing * { cursor: col-resize !important; user-select: none !important; }
 
     /* Список столбцов */
     .jq-ext-list { display: flex; flex-direction: column; gap: 5px; }
+    .jq-ext-column-row { display: flex; align-items: center; gap: 4px; background: #f9f9f9; border-radius: 4px; }
     .jq-ext-list label {
       display: flex; align-items: center; padding: 6px 8px;
+      flex: 1; min-width: 0; overflow-wrap: anywhere; margin: 0;
       background: #f9f9f9; border-radius: 4px; cursor: pointer; user-select: none;
     }
     .jq-ext-list label:hover { background: #eefbff; }
     .jq-ext-list input { margin-right: 10px; }
     .jq-ext-list label.disabled-look { color: #999; text-decoration: line-through; }
+    .jq-ext-order-grip { display: inline-block; color: #436784; cursor: grab; padding: 0 4px; user-select: none; }
+    .jq-ext-order-grip:active { cursor: grabbing; }
+    .jq-ext-order-step { min-width: 27px; padding: 2px 4px; }
+    .jq-ext-column-row.jq-ext-drop-before { box-shadow: inset 0 2px #1675ad; }
+    .jq-ext-column-row.jq-ext-drop-after { box-shadow: inset 0 -2px #1675ad; }
+    th.jq-ext-drop-before { box-shadow: inset 3px 0 #1675ad; }
+    th.jq-ext-drop-after { box-shadow: inset -3px 0 #1675ad; }
+    html.dup-ext-screenshot-mode .jq-ext-order-grip,
+    html.dup-ui-hide-column-manager .jq-ext-order-grip { display: none !important; }
   `;
   document.head.appendChild(style);
 
@@ -171,6 +184,7 @@
   }
 
   function applyColumnState() {
+    applyColumnOrder();
     const allColumnThs = document.querySelectorAll(RESIZABLE_HEADER_SELECTOR);
     
     allColumnThs.forEach(th => {
@@ -188,6 +202,140 @@
         applyColumnWidth(th, state.columnWidths[columnId]);
       }
     });
+  }
+
+  function getOrderGrid() {
+    const table = document.querySelector('table#list.ui-jqgrid-btable');
+    const headerRow = table?.closest('.ui-jqgrid')?.querySelector('.ui-jqgrid-htable tr.ui-jqgrid-labels');
+    if (!headerRow?.cells.length) return null;
+    return { table, headers: Array.from(headerRow.cells) };
+  }
+
+  function mergeColumnOrder(base, preferred) {
+    const available = new Set(base);
+    const ordered = preferred.filter(id => available.has(id));
+    const moved = new Set(ordered);
+    let index = 0;
+    return base.map(id => moved.has(id) ? ordered[index++] : id);
+  }
+
+  function getOrderColumnId(header) {
+    if (header.id === 'list_V_OVZIDMarkers_Inappropriate' && isColumnBlacklisted(header)) {
+      return `${header.id}:technical`;
+    }
+    return header.id;
+  }
+
+  function requestColumnOrder(table, indexes) {
+    return !table.dispatchEvent(new CustomEvent('dup-jqgrid-column-order', {
+      bubbles: true,
+      cancelable: true,
+      detail: JSON.stringify(indexes)
+    }));
+  }
+
+  function applyColumnOrder() {
+    const grid = getOrderGrid();
+    if (!grid) return;
+    const { table, headers } = grid;
+    const current = headers.map(getOrderColumnId);
+    if (new Set(current).size !== current.length) return;
+    let original = originalOrders.get(table);
+    if (!original) {
+      if (!state.isEnabled || !requestColumnOrder(table, current.map((id, index) => index))) return;
+      original = current;
+      originalOrders.set(table, original);
+    }
+
+    const desired = state.isEnabled ? mergeColumnOrder(original, state.columnOrder) : original;
+    if (desired.some((id, index) => id !== current[index])) {
+      const positions = new Map(current.map((id, index) => [id, index]));
+      requestColumnOrder(table, desired.map(id => positions.get(id)));
+    }
+    for (const header of headers) {
+      const grip = header.querySelector('.jq-ext-order-grip');
+      if (!state.isEnabled) {
+        grip?.remove();
+      } else if (!grip && !isColumnBlacklisted(header)) {
+        header.querySelector(`div[id="jqgh_${header.id}"]`)?.prepend(createOrderGrip(getColumnName(header)));
+      }
+    }
+  }
+
+  function createOrderGrip(name) {
+    const grip = document.createElement('span');
+    grip.className = 'jq-ext-order-grip';
+    grip.draggable = true;
+    grip.title = `Перетащить: ${name}`;
+    grip.setAttribute('aria-hidden', 'true');
+    grip.textContent = '⠿';
+    grip.addEventListener('click', event => event.stopPropagation());
+    return grip;
+  }
+
+  function moveColumn(sourceId, targetId, after, focusStep) {
+    const grid = getOrderGrid();
+    if (!state.isEnabled || !grid || !originalOrders.has(grid.table) || sourceId === targetId) return;
+    const order = grid.headers.filter(th => !isColumnBlacklisted(th)).map(th => th.id);
+    if (!order.includes(sourceId) || !order.includes(targetId)) return;
+    order.splice(order.indexOf(sourceId), 1);
+    order.splice(order.indexOf(targetId) + Number(after), 0, sourceId);
+
+    const known = new Set(state.columnOrder);
+    // Сохраняем идентификаторы столбцов, которые есть только на других базах.
+    state.columnOrder = mergeColumnOrder([...state.columnOrder, ...order.filter(id => !known.has(id))], order);
+    applyColumnState();
+    saveState();
+    if (document.querySelector('.jq-ext-modal-overlay.open')) renderModalContent(sourceId, focusStep);
+  }
+
+  function clearColumnDrag() {
+    activeColumnDrag?.target?.classList.remove('jq-ext-drop-before', 'jq-ext-drop-after');
+    activeColumnDrag = null;
+  }
+
+  function handleColumnDragStart(event) {
+    const grip = event.target.closest('.jq-ext-order-grip');
+    if (!grip || !state.isEnabled || !event.dataTransfer) return;
+    const row = grip.closest('.jq-ext-column-row');
+    const source = row || grip.closest(RESIZABLE_HEADER_SELECTOR);
+    if (!source) return;
+    clearColumnDrag();
+    activeColumnDrag = { id: row?.dataset.columnId || source.id, inList: Boolean(row), target: null };
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', activeColumnDrag.id);
+    event.stopPropagation();
+  }
+
+  function getColumnDrop(event) {
+    if (!activeColumnDrag) return null;
+    const { inList, id } = activeColumnDrag;
+    const target = event.target.closest(inList ? '.jq-ext-column-row' : RESIZABLE_HEADER_SELECTOR);
+    if (!target || (!inList && !target.querySelector('.jq-ext-order-grip'))) return null;
+    const targetId = inList ? target.dataset.columnId : target.id;
+    if (targetId === id) return null;
+    const rect = target.getBoundingClientRect();
+    const after = inList ? event.clientY > rect.top + rect.height / 2 : event.clientX > rect.left + rect.width / 2;
+    return { target, targetId, after };
+  }
+
+  function handleColumnDragOver(event) {
+    const drop = getColumnDrop(event);
+    activeColumnDrag?.target?.classList.remove('jq-ext-drop-before', 'jq-ext-drop-after');
+    if (!drop) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    activeColumnDrag.target = drop.target;
+    drop.target.classList.add(drop.after ? 'jq-ext-drop-after' : 'jq-ext-drop-before');
+  }
+
+  function handleColumnDrop(event) {
+    const drop = getColumnDrop(event);
+    const sourceId = activeColumnDrag?.id;
+    clearColumnDrag();
+    if (!drop) return;
+    event.preventDefault();
+    moveColumn(sourceId, drop.targetId, drop.after);
   }
 
   function cleanAllClassesForColumn(columnId, thElement) {
@@ -359,7 +507,10 @@
                     <span class="jq-ext-slider"></span>
                 </label>
             </div>
-            <button type="button" class="btn btn-default btn-sm jq-ext-reset-widths">Сбросить ширину столбцов</button>
+            <div class="jq-ext-actions">
+                <button type="button" class="btn btn-default btn-sm jq-ext-reset-widths">Сбросить ширину столбцов</button>
+                <button type="button" class="btn btn-default btn-sm jq-ext-reset-order" hidden>Сбросить порядок</button>
+            </div>
             <div id="jq-ext-columns-list" class="jq-ext-list">
                 <!-- Список будет здесь -->
                 <div style="text-align:center; color:#999;">Загрузка...</div>
@@ -386,6 +537,13 @@
         if (e.target === modalOverlay) modalOverlay.classList.remove('open');
     });
     modalOverlay.querySelector('.jq-ext-reset-widths').addEventListener('click', resetColumnWidths);
+    modalOverlay.querySelector('.jq-ext-reset-order').addEventListener('click', () => {
+        state.columnOrder = [];
+        applyColumnState();
+        saveState();
+        renderModalContent();
+        masterToggle.focus();
+    });
     modalOverlay.querySelector('#jq-ext-highlight-toggle')?.addEventListener('change', (event) => {
         state.highlightEnabled = event.target.checked;
         applyHighlightState();
@@ -394,24 +552,29 @@
 
     // Главный переключатель
     const masterToggle = document.getElementById('jq-ext-master-toggle');
-    masterToggle.addEventListener('change', async (e) => {
+    masterToggle.addEventListener('change', (e) => {
         state.isEnabled = e.target.checked;
         
         if (state.isEnabled) {
              // Синхронизация при включении (если первый раз)
              syncInitialStateFromDOM();
-             renderModalContent(); // Перерисовать список
         }
 
         saveState();
         applyColumnState();
+        renderModalContent();
     });
   }
 
   // Генерация списка столбцов в модалке
-  function renderModalContent() {
+  function renderModalContent(focusColumn, focusStep) {
     const listContainer = document.getElementById('jq-ext-columns-list');
     const masterToggle = document.getElementById('jq-ext-master-toggle');
+    const resetOrder = document.querySelector('.jq-ext-reset-order');
+    const grid = getOrderGrid();
+    const canReorder = Boolean(grid && originalOrders.has(grid.table));
+    resetOrder.hidden = !canReorder || !state.isEnabled;
+    resetOrder.disabled = state.columnOrder.length === 0;
     
     masterToggle.checked = state.isEnabled;
     applyHighlightState();
@@ -423,7 +586,7 @@
     }
 
     // Собираем данные о столбцах
-    const allColumnThs = document.querySelectorAll(RESIZABLE_HEADER_SELECTOR);
+    const allColumnThs = grid?.headers || document.querySelectorAll(RESIZABLE_HEADER_SELECTOR);
     const columns = [];
 
     allColumnThs.forEach(th => {
@@ -450,8 +613,10 @@
         return;
     }
 
-    // Рисуем чекбоксы
-    columns.forEach(col => {
+    columns.forEach((col, index) => {
+        const row = document.createElement('div');
+        row.className = 'jq-ext-column-row';
+        row.dataset.columnId = col.id;
         const label = document.createElement('label');
         const checkbox = document.createElement('input');
         checkbox.type = 'checkbox';
@@ -479,7 +644,29 @@
 
         label.appendChild(checkbox);
         label.appendChild(document.createTextNode(col.name));
-        listContainer.appendChild(label);
+        if (canReorder) row.append(createOrderGrip(col.name));
+        row.append(label);
+        if (canReorder) {
+            const steps = [-1, 1].map(step => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'btn btn-default btn-sm jq-ext-order-step';
+                button.textContent = step < 0 ? '↑' : '↓';
+                button.setAttribute('aria-label', `Переместить ${col.name} ${step < 0 ? 'выше' : 'ниже'}`);
+                const target = columns[index + step];
+                button.disabled = !target;
+                button.addEventListener('click', () => moveColumn(col.id, target.id, step > 0, step));
+                row.append(button);
+                return button;
+            });
+            if (focusColumn === col.id && focusStep) {
+                listContainer.append(row);
+                (steps.find((button, stepIndex) => !button.disabled && stepIndex === Number(focusStep > 0))
+                    || steps.find(button => !button.disabled))?.focus();
+                return;
+            }
+        }
+        listContainer.append(row);
     });
   }
 
@@ -504,7 +691,6 @@
 
     if (newHidden.length > 0) {
         state.hiddenColumns = newHidden;
-        saveState();
     }
   }
 
@@ -512,28 +698,27 @@
   // --- 4. ХРАНИЛИЩЕ ДАННЫХ ---
 
   async function loadState() {
-    const data = await chrome.storage.local.get(STORAGE_KEY);
-    if (data[STORAGE_KEY]) {
-        state = data[STORAGE_KEY];
-    } else {
-        // Дефолт
-        state = { isEnabled: false, highlightEnabled: false, hiddenColumns: [], columnWidths: {} };
-    }
-    normalizeState();
-    applyHighlightState();
-    
-    // Применяем загруженное состояние
-    if (state.isEnabled) {
-        applyColumnState();
-    }
+    const useLegacyKey = searchPath || settingsPath === '/ovzid/status/all';
+    const data = await chrome.storage.local.get(useLegacyKey ? [STORAGE_KEY, LEGACY_STORAGE_KEY] : STORAGE_KEY);
+    applySavedState(data[STORAGE_KEY] ?? (useLegacyKey ? data[LEGACY_STORAGE_KEY] : undefined));
   }
 
-  function normalizeState() {
+  function defaultState() {
+    return { isEnabled: false, highlightEnabled: false, hiddenColumns: [], columnWidths: {}, columnOrder: [] };
+  }
+
+  function applySavedState(savedState) {
+    state = { ...defaultState(), ...savedState };
     state.highlightEnabled = state.highlightEnabled === true;
     if (!Array.isArray(state.hiddenColumns)) state.hiddenColumns = [];
     if (!state.columnWidths || typeof state.columnWidths !== 'object' || Array.isArray(state.columnWidths)) {
       state.columnWidths = {};
     }
+    state.columnOrder = Array.isArray(state.columnOrder)
+      ? [...new Set(state.columnOrder.filter(id => typeof id === 'string'))] : [];
+    applyHighlightState();
+    applyColumnState();
+    if (document.querySelector('.jq-ext-modal-overlay.open')) renderModalContent();
   }
 
   function applyHighlightState() {
@@ -544,6 +729,7 @@
   }
 
   function sendSyncSet(values) {
+    pendingWrites++;
     try {
       chrome.runtime.sendMessage({
         action: 'DUP_SYNC_SET',
@@ -551,8 +737,12 @@
           values,
           options: { reason: 'column-manager-state' }
         }
-      }, () => {});
+      }, () => {
+        pendingWrites--;
+        void chrome.runtime.lastError;
+      });
     } catch (error) {
+      pendingWrites--;
       // background недоступен
     }
   }
@@ -566,13 +756,10 @@
 
   // Запуск при старте
   loadState();
-  if (IS_GLOBAL_SEARCH) {
-    chrome.storage.onChanged.addListener((changes, area) => {
-      if (area !== 'local' || !changes[STORAGE_KEY]) return;
-      state.highlightEnabled = changes[STORAGE_KEY].newValue?.highlightEnabled === true;
-      applyHighlightState();
-    });
-  }
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local' || !changes[STORAGE_KEY] || pendingWrites) return;
+    applySavedState(changes[STORAGE_KEY].newValue);
+  });
   createUI();
   linkGlobalSearchEDocCells();
 
@@ -589,6 +776,10 @@
   document.addEventListener('mousedown', handleResizeStart, true);
   document.addEventListener('mousemove', handleResizeMove, true);
   document.addEventListener('mouseup', handleResizeEnd, true);
+  document.addEventListener('dragstart', handleColumnDragStart);
+  document.addEventListener('dragover', handleColumnDragOver);
+  document.addEventListener('drop', handleColumnDrop);
+  document.addEventListener('dragend', clearColumnDrag);
   window.addEventListener('blur', handleResizeEnd);
 
 })();

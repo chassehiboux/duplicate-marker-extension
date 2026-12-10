@@ -59,6 +59,7 @@ DIR_FILES = {
     ],
     'ColumnManager': [
         'column_manager.js',
+        'jqgrid_column_order.js',
         'global_search_highlight.js',
     ],
     'Check_INN_DeathDate': [

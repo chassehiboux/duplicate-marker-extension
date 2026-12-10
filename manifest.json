@@ -92,6 +92,17 @@
     },
     {
       "matches": [
+        "*://pyrtest.vostok-electra.ru/*",
+        "*://*.pyramid.vostok-electra.ru/*",
+        "*://*.pyramid.nesko-nv.ru/*",
+        "*://*.pyramid-vostok.electra.ru/*"
+      ],
+      "js": ["ColumnManager/jqgrid_column_order.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
         "https://docs.google.com/spreadsheets/d/1A7bsMpcMegLvTIpdRBa06TD5RxGi64Cw3goYydbujNo/*"
       ],
       "js": [
@@ -195,9 +206,9 @@
         "*://pyramid.vostok-electra.ru/*",
         "*://*.pyramid.vostok-electra.ru/*",
         "*://pyramid.nesko-nv.ru/*",
+        "*://pyrtest.vostok-electra.ru/*",
         "*://*.pyramid.nesko-nv.ru/*"
       ],
-        "*://pyrtest.vostok-electra.ru/*",
       "css": [
         "PyramidNewYear/pyramid_theme_settings.css",
         "PyramidNewYear/pyramid_christmas.css",
