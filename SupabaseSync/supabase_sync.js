@@ -116,6 +116,7 @@
     'pending_actions',
     'pendingEditingActions',
     'dup_department_container_cookie_stores_v1',
+    'dup_global_settings_cache_v1',
     'dup_stage_jump_pending',
     'pyramid_christmas_enabled_cache_v1',
     'pyramid_spring_enabled_cache_v1',
@@ -128,6 +129,71 @@
     'jqgrid_settings_',
     'dup_ui_show_'
   ];
+
+  const GLOBAL_SETTINGS_CACHE = 'dup_global_settings_cache_v1';
+  const GLOBAL_SETTINGS_KEYS = new Set(['departments', 'season', 'spring', 'newYear']);
+  const GLOBAL_SETTINGS_PATH = '/rest/v1/extension_global_settings';
+  let globalSettingsPull = null;
+  let globalSettingsLastChecked = 0;
+  let globalSettingsCacheWrite = Promise.resolve();
+
+  function cacheGlobalSettings(rows) {
+    const write = globalSettingsCacheWrite.then(async () => {
+      const stored = await storageGet([GLOBAL_SETTINGS_CACHE]);
+      const previous = stored[GLOBAL_SETTINGS_CACHE] || {};
+      const next = { ...previous };
+      for (const row of rows) {
+        if (GLOBAL_SETTINGS_KEYS.has(row.key) && row.revision > (previous[row.key]?.revision ?? -1)) {
+          next[row.key] = { revision: row.revision, value: row.value };
+        }
+      }
+      if (JSON.stringify(next) !== JSON.stringify(previous)) await storageSet({ [GLOBAL_SETTINGS_CACHE]: next });
+    });
+    globalSettingsCacheWrite = write.catch(() => {});
+    return write;
+  }
+
+  async function pullGlobalSettings() {
+    if (globalSettingsPull) return globalSettingsPull;
+    if (Date.now() - globalSettingsLastChecked < 15000) return;
+    globalSettingsLastChecked = Date.now();
+    globalSettingsPull = supabaseFetch(`${GLOBAL_SETTINGS_PATH}?select=key,value,revision`, {}, false)
+      .then(cacheGlobalSettings)
+      .finally(() => { globalSettingsPull = null; });
+    return globalSettingsPull;
+  }
+
+  async function handleGlobalSettingsAction(action, data) {
+    if (action === 'DUP_GLOBAL_SETTINGS_PULL') {
+      await pullGlobalSettings();
+      return { success: true };
+    }
+    if (!currentSession) await loadStoredSession();
+    if (action === 'DUP_GLOBAL_SETTINGS_EDITOR') {
+      const editors = currentSession
+        ? await supabaseFetch('/rest/v1/extension_global_settings_editor?select=singleton')
+        : [];
+      return { success: true, canEdit: editors.length === 1 };
+    }
+    const { key, revision, value } = data;
+    if (!GLOBAL_SETTINGS_KEYS.has(key) || !Number.isInteger(revision) || revision < 0 ||
+        !value || typeof value !== 'object' || Array.isArray(value)) {
+      throw new Error('Проверьте значения настроек.');
+    }
+    const query = `key=eq.${key}&revision=eq.${revision}&select=key,value,revision`;
+    const rows = await supabaseFetch(`${GLOBAL_SETTINGS_PATH}?${query}`, {
+      method: 'PATCH',
+      headers: { Prefer: 'return=representation' },
+      body: JSON.stringify({ value })
+    });
+    if (rows.length !== 1) {
+      globalSettingsLastChecked = 0;
+      await pullGlobalSettings().catch(() => {});
+      throw new Error('Настройки обновились или у вас нет права на запись. Откройте форму заново.');
+    }
+    await cacheGlobalSettings(rows);
+    return { success: true, revision: rows[0].revision };
+  }
 
   const EXCLUDED_PREFIXES = [
     'dup_supabase_',
@@ -3283,6 +3349,12 @@
   if (chrome && chrome.runtime && chrome.runtime.onMessage) {
     chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const action = message && message.action ? String(message.action) : '';
+      if (['DUP_GLOBAL_SETTINGS_PULL', 'DUP_GLOBAL_SETTINGS_EDITOR', 'DUP_GLOBAL_SETTINGS_SAVE'].includes(action)) {
+        handleGlobalSettingsAction(action, message.data || {}).then(sendResponse, (error) => {
+          sendResponse({ success: false, error: error.message });
+        });
+        return true;
+      }
       if (!action.startsWith('DUP_SUPABASE_') && !action.startsWith('DUP_SYNC_')) return false;
       handleRuntimeMessage(message).then((response) => {
         sendResponse(response || { success: false, error: 'UNKNOWN_ACTION' });

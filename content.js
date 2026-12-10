@@ -113,6 +113,9 @@
   const DEPARTMENT_ALLOWED_DEPID_ORDER_INDEX = new Map(
     DEPARTMENT_ALLOWED_DEPIDS_ORDER.map((depid, index) => [depid, index])
   );
+  const GLOBAL_SETTINGS_CACHE = 'dup_global_settings_cache_v1';
+  let publishedSettings = {};
+  let globalSettingsDialog = null;
   const DEPARTMENT_CONTAINER_MODE_STORAGE_KEY = 'setting_department_containers';
   const { departments: DEPARTMENT_CONTAINER_CONFIG, colors: DEPARTMENT_CONTAINER_HOST_COLORS } = globalThis.DupDepartmentCatalog;
   const GRID_ABORT_REWRITE_EVENT = 'dup-grid-abort-message';
@@ -237,10 +240,6 @@
   const EXTENSION_UI_SETTINGS_DESCRIPTION_CLASS = 'dup-extension-ui-settings-description';
   const EXTENSION_UI_SETTINGS_INPUT_ATTR = 'data-dup-ui-setting';
   const EXTENSION_UI_SETTINGS_HINT_TEXT = 'Состояние сохраняется для поддерживаемых доменов Пирамиды и их поддоменов.';
-  const LEGACY_SEASONAL_THEME_STORAGE_KEYS = Object.freeze([
-    'dup_ui_show_new_year_theme',
-    'dup_ui_show_spring_theme'
-  ]);
   const EXTENSION_UI_GLOBAL_CONFIG = (() => {
     const rawConfig = window.PYRAMID_EXTENSION_UI_CONFIG && typeof window.PYRAMID_EXTENSION_UI_CONFIG === 'object'
       ? window.PYRAMID_EXTENSION_UI_CONFIG
@@ -538,48 +537,6 @@
       `
     },
     {
-      key: 'seasonalTheme',
-      storageKey: 'dup_ui_show_seasonal_theme',
-      label: 'Сезонное оформление',
-      description: 'Новогодние и весенние декоративные элементы вместе.',
-      hideClass: 'dup-ui-hide-seasonal-theme',
-      hideCss: `
-        html.dup-ui-hide-seasonal-theme .ny-header-item,
-        html.dup-ui-hide-seasonal-theme #nySwicher,
-        html.dup-ui-hide-seasonal-theme .material-switch-newYear,
-        html.dup-ui-hide-seasonal-theme .spring-header-item,
-        html.dup-ui-hide-seasonal-theme #springSwitcher,
-        html.dup-ui-hide-seasonal-theme .material-switch-spring,
-        html.dup-ui-hide-seasonal-theme .ny-snow-container,
-        html.dup-ui-hide-seasonal-theme .ny-garland-container,
-        html.dup-ui-hide-seasonal-theme .spring-petal-layer,
-        html.dup-ui-hide-seasonal-theme .spring-petal,
-        html.dup-ui-hide-seasonal-theme .ny-element,
-        html.dup-ui-hide-seasonal-theme .snowflake,
-        html.dup-ui-hide-seasonal-theme .spring-element {
-          display: none !important;
-        }
-      `
-    },
-    {
-      key: 'seasonalThemeSettings',
-      storageKey: 'dup_ui_show_seasonal_theme_settings',
-      label: 'Настройки сезонного оформления',
-      description: 'Кнопка открытия и окно сезонных настроек.',
-      hideClass: 'dup-ui-hide-seasonal-theme-settings',
-      hideCss: `
-        html.dup-ui-hide-seasonal-theme-settings #pyramid-seasonal-theme-settings-launcher,
-        html.dup-ui-hide-seasonal-theme-settings .seasonal-theme-settings-header-item,
-        html.dup-ui-hide-seasonal-theme-settings .seasonal-theme-settings-launcher,
-        html.dup-ui-hide-seasonal-theme-settings #pyramid-seasonal-theme-settings-overlay,
-        html.dup-ui-hide-seasonal-theme-settings .seasonal-theme-settings-overlay,
-        html.dup-ui-hide-seasonal-theme-settings .seasonal-theme-settings-panel,
-        html.dup-ui-hide-seasonal-theme-settings .seasonal-theme-settings-element {
-          display: none !important;
-        }
-      `
-    },
-    {
       key: 'monthEndButtons',
       label: 'Конец месяца в полях дат',
       description: 'Кнопки рядом с полями окончания периода. Видимость можно менять до перезагрузки страницы.',
@@ -686,7 +643,6 @@
   let screenshotManualModeIsActive = false;
   let screenshotModeIsActive = false;
   let screenshotAutoHideDurationMs = SCREENSHOT_HIDE_DURATION_MS;
-  const screenshotThemeStateByDocument = new WeakMap();
   let lastScreenshotTriggerAtMs = 0;
   let extensionUiVisibilitySettings = { ...EXTENSION_UI_SETTINGS_DEFAULTS };
   let extensionUiSettingsOverlayEl = null;
@@ -1116,15 +1072,6 @@
         normalized[definition.key] = rawSettings[definition.storageKey];
       }
     });
-
-    if (typeof rawSettings.dup_ui_show_seasonal_theme !== 'boolean') {
-      const legacySeasonalValues = LEGACY_SEASONAL_THEME_STORAGE_KEYS
-        .map((storageKey) => rawSettings[storageKey])
-        .filter((value) => typeof value === 'boolean');
-      if (legacySeasonalValues.length > 0) {
-        normalized.seasonalTheme = legacySeasonalValues.every((value) => value !== false);
-      }
-    }
 
     return normalized;
   }
@@ -10447,8 +10394,13 @@
     settingsTab.type = 'button';
     settingsTab.className = 'dup-extension-ui-settings-tab';
     settingsTab.dataset.tab = 'settings';
-    settingsTab.textContent = 'Настройки';
-    tabs.append(functionsTab, settingsTab);
+    settingsTab.textContent = 'Локальные настройки';
+    const globalTab = document.createElement('button');
+    globalTab.type = 'button';
+    globalTab.className = 'dup-extension-ui-settings-tab';
+    globalTab.dataset.tab = 'global';
+    globalTab.textContent = 'Глобальные настройки';
+    tabs.append(functionsTab, settingsTab, globalTab);
 
     const functionsPane = document.createElement('div');
     functionsPane.className = 'dup-extension-ui-settings-pane is-active';
@@ -10539,7 +10491,27 @@
       });
     }, { capture: true });
 
-    panel.append(header, tabs, functionsPane, settingsPane, footer);
+    const globalPane = document.createElement('div');
+    globalPane.className = 'dup-extension-ui-settings-pane';
+    globalPane.dataset.pane = 'global';
+    const globalList = document.createElement('div');
+    globalList.className = 'dup-extension-ui-settings-list';
+    for (const [key, title] of [
+      ['departments', 'Управление департаментами'],
+      ['season', 'Сезонное оформление'],
+      ['spring', 'Настройки весеннего оформления'],
+      ['newYear', 'Настройки новогоднего оформления']
+    ]) {
+      if (key !== 'departments' && !globalThis.PYRAMID_THEME_SETTINGS) continue;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = EXTENSION_UI_SETTINGS_ITEM_CLASS;
+      button.textContent = title;
+      button.addEventListener('click', () => void openGlobalSettingsDialog(key, title, button));
+      globalList.append(button);
+    }
+    globalPane.append(globalList);
+    panel.append(header, tabs, functionsPane, settingsPane, globalPane, footer);
     host.append(overlay, panel);
 
     extensionUiSettingsOverlayEl = overlay;
@@ -11011,18 +10983,6 @@
       html.${SCREENSHOT_MODE_CLASS} .support-reminder-action-cell,
       html.${SCREENSHOT_MODE_CLASS} .support-reminder-note-header,
       html.${SCREENSHOT_MODE_CLASS} .support-reminder-note-cell,
-      html.${SCREENSHOT_MODE_CLASS} .ny-header-item,
-      html.${SCREENSHOT_MODE_CLASS} #nySwicher,
-      html.${SCREENSHOT_MODE_CLASS} .material-switch-newYear,
-      html.${SCREENSHOT_MODE_CLASS} .spring-header-item,
-      html.${SCREENSHOT_MODE_CLASS} #springSwitcher,
-      html.${SCREENSHOT_MODE_CLASS} .material-switch-spring,
-      html.${SCREENSHOT_MODE_CLASS} #pyramid-seasonal-theme-settings-launcher,
-      html.${SCREENSHOT_MODE_CLASS} .seasonal-theme-settings-header-item,
-      html.${SCREENSHOT_MODE_CLASS} .seasonal-theme-settings-launcher,
-      html.${SCREENSHOT_MODE_CLASS} #pyramid-seasonal-theme-settings-overlay,
-      html.${SCREENSHOT_MODE_CLASS} .seasonal-theme-settings-overlay,
-      html.${SCREENSHOT_MODE_CLASS} .seasonal-theme-settings-panel,
       html.${SCREENSHOT_MODE_CLASS} .seasonal-theme-settings-element,
       html.${SCREENSHOT_MODE_CLASS} .dup-id-card-check-modal,
       html.${SCREENSHOT_MODE_CLASS} .dup-grid-card-check-modal,
@@ -11055,6 +11015,8 @@
       html.${SCREENSHOT_MODE_CLASS} #pyramid-stage-timer-abort,
       html.${SCREENSHOT_MODE_CLASS} .pyramid-stage-timer-abort-btn,
       html.${SCREENSHOT_MODE_CLASS} #dup-fsspreestr-grouping-toggle,
+      html.${SCREENSHOT_MODE_CLASS} .dup-global-settings-dialog,
+      html.${SCREENSHOT_MODE_CLASS} .dup-global-settings-dialog::backdrop,
       html.${SCREENSHOT_MODE_CLASS} .${DEPARTMENT_DROPDOWN_TOGGLE_ROW_CLASS},
       html.${SCREENSHOT_MODE_CLASS} .${STAGE_JUMP_BUTTON_CLASS},
       html.${SCREENSHOT_MODE_CLASS} .${STAGE_JUMP_MENU_CLASS},
@@ -11129,57 +11091,6 @@
     }
   }
 
-  function toggleSeasonalThemeForScreenshot(targetDocument, hidden) {
-    const body = targetDocument && targetDocument.body;
-    if (!body) return;
-
-    if (hidden) {
-      let themeState = screenshotThemeStateByDocument.get(targetDocument);
-      if (!themeState) {
-        const springWasActive = body.classList.contains('spring-active');
-        const existingVariant = springWasActive
-          ? Array.from(body.classList).find((className) =>
-              String(className || '').indexOf('spring-variant-') === 0
-            )
-          : '';
-        themeState = {
-          newYearWasActive: body.classList.contains('ny-active'),
-          springWasActive,
-          springVariantClass: existingVariant || ''
-        };
-        screenshotThemeStateByDocument.set(targetDocument, themeState);
-      }
-
-      if (themeState.newYearWasActive) {
-        body.classList.remove('ny-active');
-      }
-
-      if (themeState.springWasActive) {
-        body.classList.remove('spring-active');
-        if (themeState.springVariantClass) {
-          body.classList.remove(themeState.springVariantClass);
-        }
-      }
-      return;
-    }
-
-    const themeState = screenshotThemeStateByDocument.get(targetDocument);
-    if (!themeState) return;
-
-    if (themeState.newYearWasActive) {
-      body.classList.add('ny-active');
-    }
-
-    if (themeState.springWasActive) {
-      body.classList.add('spring-active');
-      if (themeState.springVariantClass) {
-        body.classList.add(themeState.springVariantClass);
-      }
-    }
-
-    screenshotThemeStateByDocument.delete(targetDocument);
-  }
-
   function syncScreenshotModeForDocument(targetDocument, hidden, source) {
     const doc = targetDocument;
     const root = doc && doc.documentElement;
@@ -11189,11 +11100,9 @@
     ensureExtensionUiSettingsStyle(doc);
 
     if (hidden) {
-      toggleSeasonalThemeForScreenshot(doc, true);
       root.classList.add(SCREENSHOT_MODE_CLASS);
     } else {
       root.classList.remove(SCREENSHOT_MODE_CLASS);
-      toggleSeasonalThemeForScreenshot(doc, false);
     }
 
     broadcastScreenshotMode(doc.defaultView, hidden, source);
@@ -16087,6 +15996,21 @@
     const style = document.createElement('style');
     style.id = DEPARTMENT_DROPDOWN_TOGGLE_STYLE_ID;
     style.textContent = `
+      .dup-department-settings-button { margin-left: 6px; border: 0; background: transparent; padding: 2px 6px; }
+      .dup-global-settings-dialog {
+        width: min(520px, calc(100vw - 32px)); max-height: 85vh; padding: 20px;
+        border: 1px solid #cbd5e1; border-radius: 8px; color: #1e293b; background: #fff;
+      }
+      .dup-global-settings-dialog::backdrop { background: rgb(15 23 42 / 45%); }
+      .dup-global-settings-dialog [hidden] { display: none !important; }
+      .dup-global-settings-dialog h2 { margin: 0 0 12px; font-size: 19px; }
+      .dup-global-settings-dialog fieldset { display: grid; gap: 6px; min-width: 0; }
+      .dup-global-settings-dialog label { display: flex; align-items: baseline; gap: 8px; margin: 0; }
+      .dup-global-settings-list { display: grid; gap: 2px; max-height: 52vh; overflow: auto; }
+      .dup-global-settings-row { display: flex; align-items: center; gap: 4px; padding: 5px 8px; background: #f1f5f9; }
+      .dup-global-settings-row label { flex: 1; }
+      .dup-global-settings-row [draggable=true] { cursor: grab; padding: 2px 7px; }
+      .dup-global-settings-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
       .open > .dropdown-menu:has(> .dropdown-content > ${DEPARTMENT_DROPDOWN_MENU_SELECTOR}) {
         display: flex;
         flex-direction: column;
@@ -16180,7 +16104,18 @@
       toggleText.textContent = DEPARTMENT_DROPDOWN_TOGGLE_TEXT;
 
       toggleLabel.append(toggleCheckbox, toggleText);
-      toggleRow.appendChild(toggleLabel);
+      const gear = document.createElement('button');
+      gear.type = 'button';
+      gear.className = 'dup-department-settings-button';
+      gear.title = 'Управление департаментами';
+      gear.setAttribute('aria-label', gear.title);
+      gear.textContent = '⚙';
+      gear.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        void openGlobalSettingsDialog('departments', gear.title, gear);
+      });
+      toggleRow.append(toggleLabel, gear);
     }
 
     if (toggleRow.parentElement !== dropdownContent || toggleRow.previousElementSibling !== headerItem) {
@@ -16241,13 +16176,219 @@
     applyDepartmentDropdownItemOrder(departmentsMenu, orderedItems);
   }
 
-  function compareDepartmentDropdownItems(leftItem, rightItem) {
+  function initGlobalSettings() {
+    if (!isPyramidExtensionPage()) return;
+    const accept = (snapshot) => {
+      publishedSettings = snapshot || {};
+      syncDepartmentDropdownVisibility();
+    };
+    void chromeStorageGet([GLOBAL_SETTINGS_CACHE]).then((stored) => accept(stored[GLOBAL_SETTINGS_CACHE]));
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === 'local' && changes[GLOBAL_SETTINGS_CACHE]) accept(changes[GLOBAL_SETTINGS_CACHE].newValue);
+    });
+    const refresh = () => chrome.runtime.sendMessage({ action: 'DUP_GLOBAL_SETTINGS_PULL' }).catch(() => {});
+    void refresh();
+    window.setInterval(refresh, 45000);
+    window.addEventListener('focus', refresh);
+    window.addEventListener('dup-open-season-settings', (event) => {
+      const key = event.detail;
+      if (!['spring', 'newYear'].includes(key)) return;
+      const title = key === 'spring' ? 'Настройки весеннего оформления' : 'Настройки новогоднего оформления';
+      void openGlobalSettingsDialog(key, title, document.activeElement);
+    });
+  }
+
+  function appendGlobalCheckbox(container, name, checked, description) {
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = checked;
+    if (description) label.title = description;
+    label.append(input, name);
+    container.append(label);
+    return input;
+  }
+
+  function createDepartmentSettingsForm(fieldset, initial) {
+    const catalog = globalThis.DupDepartmentCatalog.departments;
+    const labels = new Map(Object.entries(catalog).map(([id, entry]) => [id, entry.menuLabel || entry.title]));
+    for (const link of document.querySelectorAll(SLOWSEARCH_CITIES_LINK_SELECTOR)) {
+      const id = link.dataset.depid?.trim();
+      if (id) labels.set(id, link.textContent.trim() || labels.get(id) || id);
+    }
+    const order = Array.isArray(initial.order) ? initial.order : DEPARTMENT_ALLOWED_DEPIDS_ORDER;
+    const ids = [...new Set([...order, ...labels.keys()])];
+    const hidden = Array.isArray(initial.hidden)
+      ? new Set(initial.hidden)
+      : new Set(ids.filter((id) => !DEPARTMENT_ALLOWED_DEPIDS.has(id)));
+    const list = document.createElement('div');
+    list.className = 'dup-global-settings-list';
+    const rows = new Map();
+    let draggedId = null;
+    const move = (id, index) => {
+      const from = ids.indexOf(id);
+      if (index < 0 || index >= ids.length || from === index) return;
+      ids.splice(from, 1);
+      ids.splice(index, 0, id);
+      list.insertBefore(rows.get(id), rows.get(ids[index + 1]) || null);
+    };
+    for (const id of ids) {
+      const row = document.createElement('div');
+      row.className = 'dup-global-settings-row';
+      rows.set(id, row);
+      const grip = document.createElement('span');
+      grip.draggable = true;
+      grip.textContent = '⠿';
+      grip.setAttribute('aria-hidden', 'true');
+      grip.addEventListener('dragstart', (event) => {
+        if (fieldset.disabled) {
+          event.preventDefault();
+          return;
+        }
+        draggedId = id;
+        event.dataTransfer.setData('text/plain', id);
+        event.dataTransfer.effectAllowed = 'move';
+      });
+      grip.addEventListener('dragend', () => { draggedId = null; });
+      row.addEventListener('dragover', (event) => {
+        if (draggedId && !fieldset.disabled) event.preventDefault();
+      });
+      row.addEventListener('drop', (event) => {
+        if (!draggedId || fieldset.disabled) return;
+        event.preventDefault();
+        move(draggedId, ids.indexOf(id));
+        draggedId = null;
+      });
+      const name = labels.get(id) || `Департамент ${id}`;
+      row.append(grip);
+      const visible = appendGlobalCheckbox(row, name, !hidden.has(id));
+      visible.addEventListener('change', () => visible.checked ? hidden.delete(id) : hidden.add(id));
+      for (const [direction, arrow, caption] of [[-1, '↑', 'выше'], [1, '↓', 'ниже']]) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn btn-default btn-xs';
+        button.textContent = arrow;
+        button.setAttribute('aria-label', `Переместить ${caption}: ${name}`);
+        button.addEventListener('click', () => {
+          move(id, ids.indexOf(id) + direction);
+          button.focus();
+        });
+        row.append(button);
+      }
+      list.append(row);
+    }
+    fieldset.append(list);
+    return () => ({ order: ids, hidden: [...hidden] });
+  }
+
+  function createSeasonSettingsForm(fieldset, key, initial) {
+    if (key === 'season') {
+      const label = document.createElement('label');
+      const select = document.createElement('select');
+      for (const [value, name] of [['off', 'Выключено'], ['spring', 'Весна'], ['newYear', 'Новый год']]) {
+        select.add(new Option(name, value));
+      }
+      select.value = ['spring', 'newYear'].includes(initial.active) ? initial.active : 'off';
+      label.append('Активный сезон', select);
+      fieldset.append(label);
+      const showSwitch = appendGlobalCheckbox(fieldset, 'Показывать переключатель оформления в шапке', initial.showSwitch !== false);
+      const showSettings = appendGlobalCheckbox(fieldset, 'Показывать кнопку настроек оформления в шапке', initial.showSettings !== false);
+      return () => ({ active: select.value, showSwitch: showSwitch.checked, showSettings: showSettings.checked });
+    }
+    const theme = globalThis.PYRAMID_THEME_SETTINGS;
+    const section = theme.FEATURE_SECTIONS.find((item) => item.themeKey === key);
+    const defaults = theme.getDefaultSettings()[key];
+    const inputs = section.items.map(({ key: feature, label, description }) => [
+      feature,
+      appendGlobalCheckbox(fieldset, label, initial[feature] ?? defaults[feature], description)
+    ]);
+    return () => Object.fromEntries(inputs.map(([feature, input]) => [feature, input.checked]));
+  }
+
+  async function openGlobalSettingsDialog(key, title, opener) {
+    if (globalSettingsDialog?.open || (key !== 'departments' && !globalThis.PYRAMID_THEME_SETTINGS)) return;
+    ensureDepartmentDropdownToggleStyle();
+    const dialog = document.createElement('dialog');
+    globalSettingsDialog = dialog;
+    dialog.className = 'dup-global-settings-dialog';
+    dialog.setAttribute('aria-label', title);
+    const heading = document.createElement('h2');
+    heading.textContent = title;
+    const status = document.createElement('div');
+    status.setAttribute('role', 'status');
+    status.textContent = 'Загрузка…';
+    const fieldset = document.createElement('fieldset');
+    fieldset.disabled = true;
+    const actions = document.createElement('div');
+    actions.className = 'dup-global-settings-actions';
+    const save = document.createElement('button');
+    save.type = 'button';
+    save.className = 'btn btn-primary';
+    save.textContent = 'Сохранить для всех';
+    save.hidden = true;
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'btn btn-default';
+    close.textContent = 'Закрыть';
+    close.addEventListener('click', () => dialog.close());
+    actions.append(save, close);
+    dialog.append(heading, fieldset, status, actions);
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      if (globalSettingsDialog === dialog) globalSettingsDialog = null;
+      if (opener?.isConnected) opener.focus();
+    });
+    document.body.append(dialog);
+    dialog.showModal();
+    const [access] = await Promise.all([
+      chrome.runtime.sendMessage({ action: 'DUP_GLOBAL_SETTINGS_EDITOR' }).catch(() => null),
+      chrome.runtime.sendMessage({ action: 'DUP_GLOBAL_SETTINGS_PULL' }).catch(() => null)
+    ]);
+    const stored = await chromeStorageGet([GLOBAL_SETTINGS_CACHE]);
+    if (!dialog.open) return;
+    const entry = stored[GLOBAL_SETTINGS_CACHE]?.[key];
+    const readValues = key === 'departments'
+      ? createDepartmentSettingsForm(fieldset, entry?.value || {})
+      : createSeasonSettingsForm(fieldset, key, entry?.value || {});
+    const canEdit = Boolean(access?.canEdit && entry);
+    fieldset.disabled = !canEdit;
+    save.hidden = !canEdit;
+    status.textContent = canEdit ? '' : (entry && access?.success
+      ? 'Доступен просмотр общих настроек.'
+      : 'Не удалось загрузить доступ к редактированию.');
+    save.addEventListener('click', async () => {
+      const value = readValues();
+      fieldset.disabled = true;
+      save.disabled = true;
+      close.disabled = true;
+      status.textContent = 'Сохраняю…';
+      try {
+        const result = await chrome.runtime.sendMessage({
+          action: 'DUP_GLOBAL_SETTINGS_SAVE',
+          data: { key, revision: entry.revision, value }
+        });
+        if (!result?.success) throw new Error(result?.error || 'Не удалось сохранить настройки.');
+        dialog.close();
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        fieldset.disabled = false;
+        save.disabled = false;
+        close.disabled = false;
+      }
+    });
+    dialog.addEventListener('cancel', (event) => {
+      if (save.disabled) event.preventDefault();
+    });
+  }
+
+  function compareDepartmentDropdownItems(leftItem, rightItem, orderIndex) {
     const leftLink = leftItem.querySelector(SLOWSEARCH_CITIES_LINK_SELECTOR);
     const rightLink = rightItem.querySelector(SLOWSEARCH_CITIES_LINK_SELECTOR);
     const leftDepid = String(leftLink && leftLink.getAttribute('data-depid') || '').trim();
     const rightDepid = String(rightLink && rightLink.getAttribute('data-depid') || '').trim();
-    const leftOrderIndex = DEPARTMENT_ALLOWED_DEPID_ORDER_INDEX.get(leftDepid);
-    const rightOrderIndex = DEPARTMENT_ALLOWED_DEPID_ORDER_INDEX.get(rightDepid);
+    const leftOrderIndex = orderIndex.get(leftDepid);
+    const rightOrderIndex = orderIndex.get(rightDepid);
     const hasLeftOrder = Number.isInteger(leftOrderIndex);
     const hasRightOrder = Number.isInteger(rightOrderIndex);
 
@@ -16266,9 +16407,13 @@
     const items = captureDepartmentDropdownOriginalOrder(departmentsMenu);
     if (items.length < 2) return;
 
+    const order = publishedSettings.departments?.value?.order;
+    const orderIndex = Array.isArray(order)
+      ? new Map(order.map((depid, index) => [depid, index]))
+      : DEPARTMENT_ALLOWED_DEPID_ORDER_INDEX;
     const orderedItems = items
       .slice()
-      .sort(compareDepartmentDropdownItems)
+      .sort((left, right) => compareDepartmentDropdownItems(left, right, orderIndex));
     applyDepartmentDropdownItemOrder(departmentsMenu, orderedItems);
   }
 
@@ -16305,28 +16450,30 @@
 
     const departmentItems = captureDepartmentDropdownOriginalOrder(departmentsMenu);
     const filterEnabled = isDepartmentDropdownFilterEnabled();
-    const showOriginalList = !filterEnabled || departmentDropdownShowHidden;
+    const hidden = publishedSettings.departments?.value?.hidden;
+    const hiddenDepartments = Array.isArray(hidden) ? new Set(hidden) : null;
 
     departmentItems.forEach((item) => {
       const link = item.querySelector(SLOWSEARCH_CITIES_LINK_SELECTOR);
       if (!(link instanceof HTMLAnchorElement)) return;
 
       const depid = String(link.getAttribute('data-depid') || '').trim();
-      if (!filterEnabled || DEPARTMENT_ALLOWED_DEPIDS.has(depid)) {
+      const isVisible = hiddenDepartments ? !hiddenDepartments.has(depid) : DEPARTMENT_ALLOWED_DEPIDS.has(depid);
+      if (!filterEnabled || isVisible) {
         item.removeAttribute(DEPARTMENT_DROPDOWN_HIDDEN_ATTR);
       } else {
         item.setAttribute(DEPARTMENT_DROPDOWN_HIDDEN_ATTR, '1');
       }
     });
 
-    if (showOriginalList) {
+    if (!filterEnabled) {
       restoreDepartmentDropdownOriginalOrder(departmentsMenu);
       departmentsMenu.classList.add(DEPARTMENT_DROPDOWN_SHOW_HIDDEN_CLASS);
       return;
     }
 
     sortDepartmentDropdownItemsByConfigOrder(departmentsMenu);
-    departmentsMenu.classList.remove(DEPARTMENT_DROPDOWN_SHOW_HIDDEN_CLASS);
+    departmentsMenu.classList.toggle(DEPARTMENT_DROPDOWN_SHOW_HIDDEN_CLASS, departmentDropdownShowHidden);
   }
 
   function syncDepartmentDropdownVisibility() {
@@ -18397,6 +18544,7 @@
   initDepartmentContainerMode();
   initDepartmentNavigationHotkeys();
   initDepartmentDropdownFilter();
+  initGlobalSettings();
   initStageJumpButtons();
   initSlowsearchJumpButtons();
   initReestrDzPrincipalAutofill();

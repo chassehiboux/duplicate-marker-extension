@@ -16,6 +16,7 @@ body:not(.ny-feature-snowfall-enabled) .snowflake {
 }
 .snowflake {
     position: absolute; top: -60px; user-select: none; pointer-events: none; will-change: transform;
+    color: #fff; text-shadow: 0 0 3px #789bbb; line-height: 1;
 }
 @keyframes fall {
     0% { transform: translateY(0) rotate(0deg); opacity: 0.9; }
@@ -58,10 +59,7 @@ body.ny-active.ny-feature-chrome-enabled .ui-dialog-titlebar,
 body.ny-active.ny-feature-chrome-enabled .custom-ui-tab,
 body.ny-active.ny-feature-chrome-enabled .ui-tabs-nav,
 body.ny-active.ny-feature-chrome-enabled .ui-widget-header {
-    background: linear-gradient(90deg, rgba(183, 28, 28, 0.95) 0%, rgba(46, 125, 50, 0.95) 100%), 
-                url('https://i.imgur.com/zONbQ3j.png') !important;
-    background-repeat: repeat-x !important;
-    background-size: auto 100% !important;
+    background: linear-gradient(90deg, #b71c1c, #2e7d32) !important;
     border: 2px solid #d4af37 !important;
     color: #fff !important;
     text-shadow: 1px 1px 2px rgba(0,0,0,0.8);
