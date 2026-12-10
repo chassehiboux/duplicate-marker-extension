@@ -16,6 +16,7 @@
     window.PYRAMID_EXTENSION_UI_CONFIG = {
         // Полностью включает или отключает весь интерфейс расширения на всех страницах.
         globalEnabled: true,
+        updateNoticeHelp: 'После обновления расширения решение о перезагрузке принимается в каждой вкладке.',
         forcedVisibility: {
             // Подсветка дубликатов публикаций в основном списке.
             duplicateHighlights: null,

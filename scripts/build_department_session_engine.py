@@ -36,6 +36,21 @@ PATCHES = {
         "this.api.updateSessionRules({removeRuleIds:r,addRules:s})":
             "this.api.updateSessionRules({removeRuleIds:r,addRules:s.map(e=>e.priority>=2?{...e,priority:e.priority+1}:e)})",
         "l=a(s,c,r.name)": "l={ok:!0,name:r.name}",
+        # Restore the container assignments without navigating open tabs on extension update.
+        "handleInstalled(e){let t=this.installed(e);":
+            "handleInstalled(e){this.resumingAfterUpdate=e===`update`;let t=this.installed(e);",
+        "async load(e,t){this.enabled=t;":
+            "async load(e,t,resumingAfterUpdate){this.enabled=t;",
+        "if(!t){for(let e of a)this.cleared.add(e.id);return this.recomputeKeys(),!1}":
+            "if(resumingAfterUpdate||!t){for(let e of a)this.cleared.add(e.id);"
+            "return this.recomputeKeys(),resumingAfterUpdate&&this.persistSession(),!1}",
+        "this.restore.load(n,this.settings.restoreTabs)":
+            "this.restore.load(n,this.settings.restoreTabs,this.resumingAfterUpdate)",
+        "await this.scripts.start().catch(K(this.log,`content-script registration failed`)),this.log":
+            "await this.scripts.start().catch(K(this.log,`content-script registration failed`)),"
+            "this.resumingAfterUpdate&&await this.restoreOnce(),this.log",
+        ",await n.tabs.reload(r).catch(()=>{});e.log(`info`,`restored":
+            ";e.log(`info`,`restored",
         # The profile-wide service-worker sweep is outside the department feature.
         "load(e){return this.enabled=e,this.active}":
             "load(e){return this.enabled=!1,this.active}",

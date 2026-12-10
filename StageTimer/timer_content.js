@@ -1384,7 +1384,11 @@
         hotkeyNote.textContent = "Горячая клавиша: F2";
         footer.append(versionNote, hotkeyNote);
 
-        panel.append(header, list, footer);
+        const updateNoticeHelp = document.createElement("p");
+        updateNoticeHelp.className = EXTENSION_UI_SETTINGS_DESCRIPTION_CLASS;
+        updateNoticeHelp.textContent = window.PYRAMID_EXTENSION_UI_CONFIG?.updateNoticeHelp || "";
+
+        panel.append(header, list, updateNoticeHelp, footer);
         host.append(overlay, panel);
 
         timerUiSettingsOverlayEl = overlay;

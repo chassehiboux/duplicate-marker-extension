@@ -87,6 +87,14 @@
         ]);
     }
 
+    async function restoreTabAllowances(tabs) {
+        const assignedTabs = new Set((await engine.listTabs()).map(({ tabId }) => tabId));
+        await Promise.all(tabs.map(({ id, url }) => {
+            const target = assignedTabs.has(id) && parseTarget(url);
+            return target ? updateTabAllowance(id, target.hostname) : undefined;
+        }));
+    }
+
     function containerName(depid) {
         return 'Пирамида / ' + depid;
     }
@@ -222,5 +230,7 @@
     });
     chrome.runtime.onStartup.addListener(refreshEntryRule);
     chrome.runtime.onInstalled.addListener(refreshEntryRule);
-    globalThis.DupDepartmentChromium = Object.freeze({ openFromPage, createInternalTab, updateInternalTab });
+    globalThis.DupDepartmentChromium = Object.freeze({
+        openFromPage, createInternalTab, updateInternalTab, restoreTabAllowances
+    });
 })();

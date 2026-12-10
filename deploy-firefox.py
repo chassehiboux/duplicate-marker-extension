@@ -36,6 +36,8 @@ ROOT_FILES = [
     'content.js',
     'department_containers_catalog.js',
     'extension_ui_config.js',
+    'extension_update_background.js',
+    'extension_update_toast.js',
     'id_card_check_nav_bootstrap.js',
     'popup.html',
     'popup.js',
@@ -127,6 +129,7 @@ DIR_FILES = {
 }
 
 FIREFOX_BACKGROUND_IMPORTS = [
+    'extension_update_background.js',
     'SupabaseSync/supabase_sync.js',
     'Check_INN_DeathDate/inn_death_background.js',
     'support/support_background.js',

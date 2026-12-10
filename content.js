@@ -10443,6 +10443,10 @@
     });
 
     settingsPane.appendChild(list);
+    const updateNoticeHelp = document.createElement('p');
+    updateNoticeHelp.className = EXTENSION_UI_SETTINGS_DESCRIPTION_CLASS;
+    updateNoticeHelp.textContent = window.PYRAMID_EXTENSION_UI_CONFIG?.updateNoticeHelp || '';
+    settingsPane.appendChild(updateNoticeHelp);
 
     list.addEventListener('change', (event) => {
       const input = event.target instanceof HTMLInputElement

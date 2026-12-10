@@ -54,6 +54,7 @@ def create_minimal_manifest(version, target_browser='chrome'):
         }
         background = {
             "scripts": [
+                "extension_update_background.js",
                 "SupabaseSync/supabase_sync.js",
                 "IdCardServiceInfo/status_lookup_background.js",
                 "StageTimer/department_conflicts.js",
@@ -337,6 +338,8 @@ def main():
             )
             shutil.copy(os.path.join(SOURCE_DIR, 'StageTimer', 'screenshot_hotkeys_bridge.js'), os.path.join(build_dir, 'StageTimer'))
             shutil.copy(os.path.join(SOURCE_DIR, 'extension_ui_config.js'), build_dir)
+            shutil.copy(os.path.join(SOURCE_DIR, 'extension_update_background.js'), build_dir)
+            shutil.copy(os.path.join(SOURCE_DIR, 'extension_update_toast.js'), build_dir)
             os.makedirs(os.path.join(build_dir, 'IdCardServiceInfo'))
             for filename in ('status_names.js', 'service_info.js', 'status_lookup_background.js'):
                 shutil.copy(os.path.join(SOURCE_DIR, 'IdCardServiceInfo', filename), os.path.join(build_dir, 'IdCardServiceInfo'))

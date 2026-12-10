@@ -3470,8 +3470,7 @@
     if (i3.length === 0) return;
     await e6.scripts.ensure();
     let a2 = await e6.rules.invalidate(...new Set(i3.map((e7) => t4.containerOf(e7)))), o3 = Date.now();
-    for (let r4 of i3) a2 ? (await t4.update(r4, { activeSince: o3 }), e6.events.emit({ type: `tab-assigned`, tabId: r4, containerId: t4.containerOf(r4) })) : await t4.delete(r4), await e6.prepareNavigation((await n4.tabs.get(r4).catch(() => null))?.url), await n4.tabs.reload(r4).catch(() => {
-    });
+    for (let r4 of i3) a2 ? (await t4.update(r4, { activeSince: o3 }), e6.events.emit({ type: `tab-assigned`, tabId: r4, containerId: t4.containerOf(r4) })) : await t4.delete(r4), await e6.prepareNavigation((await n4.tabs.get(r4).catch(() => null))?.url);
     e6.log(`info`, `restored ${i3.length} container tabs after an update`);
   }
   var er2 = (e6) => e6 >= 1e3 && e6 < 1500;
@@ -3631,14 +3630,14 @@
     notifyWaiting() {
       this.deps.waitingChanged?.();
     }
-    async load(e6, t4) {
+    async load(e6, t4, resumingAfterUpdate) {
       this.enabled = t4;
       let [n4, r3] = await Promise.all([this.deps.local.get(An), this.deps.session.get(ir2)]);
       this.state = Vn(n4[An]);
       let i3 = or2(r3[ir2]), a2 = e6.filter((e7) => e7.id !== void 0);
-      if (!t4) {
+      if (resumingAfterUpdate || !t4) {
         for (let e7 of a2) this.cleared.add(e7.id);
-        return this.recomputeKeys(), false;
+        return this.recomputeKeys(), resumingAfterUpdate && this.persistSession(), false;
       }
       if (i3) {
         this.startupUntil = i3.startupUntil, this.present = new Set(i3.present);
@@ -4659,13 +4658,13 @@
       this.settings = fr(t4[lr]), this.pageKeyOf = await ri(e6, t4[G2]), await Promise.all([this.containers.load(), this.tabs.load()]), await this.savedTabs.load((e7) => this.containers.get(e7) !== void 0).catch(K2(this.log, `saved tabs failed to load`)), await this.scripts.readRegistered(), await this.swPolicy.load(this.strict.load(this.settings.strictMode), this.scripts.beaconRules).catch(K2(this.log, `service-worker policy failed to load`));
       let n4 = await this.b.tabs.query({}), r3 = new Set(n4.map((e7) => e7.id).filter((e7) => e7 !== void 0)), i3 = Date.now();
       for (let [e7, t5] of this.tabs.entries()) !r3.has(e7) || !this.containers.get(t5.containerId) ? this.tabs.delete(e7) : t5.activeSince === null && this.tabs.update(e7, { activeSince: i3 });
-      let a2 = await this.restore.load(n4, this.settings.restoreTabs).catch((e7) => (this.log(`error`, `restore state failed to load`, String(e7)), false));
+      let a2 = await this.restore.load(n4, this.settings.restoreTabs, this.resumingAfterUpdate).catch((e7) => (this.log(`error`, `restore state failed to load`, String(e7)), false));
       if (await this.rules.reset([...this.tabs.containerIds(), `@no-tab`, `@restore`]) || this.log(`error`, `could not reinstall session rules after start`), await this.b.alarms.create(li, { periodInMinutes: 1 }).catch(() => {
       }), a2) {
         let e7 = this.restore.startupPass().catch(K2(this.log, `restoring container tabs failed`));
         await Promise.race([e7, D2(ui)]);
       } else this.restore.afterLoad();
-      await this.scripts.start().catch(K2(this.log, `content-script registration failed`)), this.log(`info`, `ready: ${this.containers.list().length} containers, ${this.tabs.entries().length} tabs`);
+      await this.scripts.start().catch(K2(this.log, `content-script registration failed`)), this.resumingAfterUpdate && await this.restoreOnce(), this.log(`info`, `ready: ${this.containers.list().length} containers, ${this.tabs.entries().length} tabs`);
     }
     listContainers() {
       return this.containers.list().map((e6) => ({ ...e6, tabCount: this.tabs.tabsOf(e6.id).length, savedCount: this.savedTabs.count(e6.id) }));
@@ -4756,6 +4755,7 @@
       return this.ctr.decision(e6);
     }
     handleInstalled(e6) {
+      this.resumingAfterUpdate = e6 === `update`;
       let t4 = this.installed(e6);
       return this.installing = t4.catch(() => {
       }), t4;

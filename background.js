@@ -15,6 +15,7 @@ try {
         'DepartmentContainers/engine/worker.js',
         'department_containers_chromium.js'
     );
+    importScripts('extension_update_background.js');
     // importScripts('StageTimer/telemetry_background.js'); // Логика интегрирована внутрь
 } catch (e) {
     console.error("Ошибка импорта скриптов в background.js:", e);
