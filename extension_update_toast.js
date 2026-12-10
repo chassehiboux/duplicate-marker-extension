@@ -5,7 +5,8 @@
     const root = document.documentElement;
     if (!(root instanceof HTMLElement)) return;
 
-    const id = `dup-extension-update-${chrome.runtime.id}`;
+    const runtime = (globalThis.browser ?? chrome).runtime;
+    const id = `dup-extension-update-${runtime.id}`;
     document.getElementById(id)?.remove();
 
     const toast = document.createElement('div');
@@ -50,6 +51,9 @@
         button:hover { background: #dce1de; }
         button.primary { background: #206a42; color: #fff; }
         button.primary:hover { background: #165332; }
+        button.update-all { background: #e9f4ed; color: #215635; }
+        button.update-all:hover { background: #d7ecdf; }
+        button:disabled { opacity: .65; cursor: wait; }
         button:focus-visible { outline: 2px solid #1e6b45; outline-offset: 2px; }
     `);
     shadow.adoptedStyleSheets = [sheet];
@@ -63,6 +67,7 @@
         <div class="actions">
             <button type="button" class="primary">Обновить</button>
             <button type="button" class="skip">Пропустить</button>
+            <button type="button" class="update-all">Обновить во всех вкладках</button>
         </div>
     `;
     shadow.append(card);
@@ -72,21 +77,47 @@
     };
     const watcher = new MutationObserver(() => {
         if (toast.isConnected) syncVisibility();
-        else watcher.disconnect();
+        else dismiss();
     });
     const dismiss = () => {
         watcher.disconnect();
+        runtime.onMessage.removeListener(reloadOnBroadcast);
         toast.remove();
     };
 
-    card.querySelector('.primary').addEventListener('click', (event) => {
-        if (!event.isTrusted) return;
+    function reloadPage() {
+        if (!toast.isConnected) return;
         dismiss();
         window.location.reload();
+    }
+
+    function reloadOnBroadcast(message, sender, respond) {
+        if (message?.action !== 'EXTENSION_UPDATE_RELOAD_PAGE' ||
+            sender.id !== runtime.id || !toast.isConnected) return;
+        respond(true);
+        reloadPage();
+    }
+
+    card.querySelector('.primary').addEventListener('click', (event) => {
+        if (event.isTrusted) reloadPage();
     });
     card.querySelector('.skip').addEventListener('click', dismiss);
+    const updateAll = card.querySelector('.update-all');
+    updateAll.addEventListener('click', async (event) => {
+        if (!event.isTrusted) return;
+        updateAll.disabled = true;
+        const updated = await runtime.sendMessage({ action: 'EXTENSION_UPDATE_RELOAD_ALL' }).catch(() => false);
+        if (updated) {
+            reloadPage();
+        } else {
+            updateAll.disabled = false;
+            card.querySelector('[role="status"] p').textContent =
+                'Не удалось обновить все вкладки. Попробуйте ещё раз.';
+        }
+    });
 
     syncVisibility();
     root.append(toast);
+    runtime.onMessage.addListener(reloadOnBroadcast);
     watcher.observe(root, { attributes: true, attributeFilter: ['class'], childList: true });
 })();
