@@ -227,12 +227,11 @@
             await saveRun(run, 'running');
             if (activeRun === run && !run.controller.signal.aborted) await performSearch(run, modal);
         } catch (error) {
-            if (activeRun !== run) return;
+            if (activeRun !== run || run.controller.signal.aborted) return;
             run.status = 'failed';
             setProgress(modal, 0, 1, 'Поиск прерван — результат частичный', `Найдено ${countMatches(run.debtors)}`);
             setNotice(modal, `${searchOutcome(run)} Причина: ${error.message}`, 'error');
-            modal.querySelector('.dup-fssp-registry-search-submit').disabled = false;
-            modal.querySelector('.dup-fssp-registry-search-stop').hidden = true;
+            showIdleControls(modal, run);
         }
     }
 
@@ -269,7 +268,8 @@
                 if (end) end.value = '';
             });
             const departmentControl = modal.querySelector('[data-departments]');
-            const replacement = createMultiChoice(state.departments.map((d) => ({ value: d.key, label: `${d.label} — ${baseLabel(d.origin)} (depid ${d.depid})` })), state.departments.map((d) => d.key));
+            const available = new Map([...state.departments, ...collectDepartments()].map((department) => [department.key, department]));
+            const replacement = createMultiChoice([...available.values()].map((d) => ({ value: d.key, label: `${d.label} — ${baseLabel(d.origin)} (depid ${d.depid})` })), state.departments.map((d) => d.key));
             replacement.dataset.departments = 'true';
             departmentControl.replaceWith(replacement);
             modal.querySelectorAll('.dup-fssp-registry-search-input-table tbody').forEach((tbody) => tbody.replaceChildren());
@@ -284,38 +284,51 @@
                 }
                 return { ...debtor, index, row, fields: fieldsFor(row), matches: new Map(debtor.matches) };
             });
-            lockDebtorRows(modal, debtors);
-            modal.querySelectorAll('.dup-fssp-registry-search-settings').forEach((block) => { block.open = false; });
-            modal.querySelectorAll('.dup-fssp-registry-search-settings input, .dup-fssp-registry-search-settings button').forEach((input) => { input.disabled = true; });
-            activeRun = { ...state, debtors, status: 'running', paused: false, pauseWaiters: [], controller: new AbortController(), checkedRegistries: new Set(state.checkedRegistries), registryDepartments: new Map(state.registryDepartments || []), discovered: 0, totalPages: 1 };
+            const run = { ...state, debtors, controller: new AbortController(), checkedRegistries: new Set(state.checkedRegistries), registryDepartments: new Map(state.registryDepartments || []), discovered: 0, totalPages: 1 };
+            activeRun = run;
+            renderSearchResults(modal, debtors);
             const expected = state.departments[state.departmentIndex];
-            if (currentDepartment()?.key !== expected?.key) throw new Error(`Переключение не подтверждено. Ожидается ${expected?.label || 'выбранный департамент'} (depid ${expected?.depid || '—'}). Результаты сохранены.`);
+            if (state.status === 'navigating' && currentDepartment()?.key !== expected?.key) throw new Error(`Переключение не подтверждено. Ожидается ${expected?.label || 'выбранный департамент'} (depid ${expected?.depid || '—'}). Результаты сохранены.`);
             if (state.status === 'failed' || state.status === 'paused') {
-                activeRun.status = 'paused';
-                activeRun.paused = true;
-                showRunningControls(modal);
-                setNotice(modal, 'Поиск восстановлен и приостановлен. Нажмите «Продолжить».');
-                void performSearch(activeRun, modal);
+                showIdleControls(modal, run);
+                setProgress(modal, 0, 1, 'Поиск остановлен', `Проверено ${run.completed} · найдено ${countMatches(debtors)}`);
+                setNotice(modal, 'Поиск восстановлен. Нажмите «Поиск», чтобы продолжить, или «Начать сначала».');
             } else {
+                run.status = 'running';
                 showRunningControls(modal);
-                void continueDepartmentSearch(activeRun, modal);
+                void continueDepartmentSearch(run, modal);
             }
         } catch (error) {
             const modal = ensureModal();
             modal.hidden = false;
-            if (activeRun) activeRun.status = 'failed';
+            if (activeRun) {
+                activeRun.status = 'failed';
+                showIdleControls(modal, activeRun);
+            }
             setNotice(modal, error.message, 'error');
         } finally { restoringSession = false; }
     }
 
     function showRunningControls(modal) {
+        modal.querySelectorAll('.dup-fssp-registry-search-settings').forEach((block) => { block.open = false; });
+        modal.querySelectorAll('.dup-fssp-registry-search-settings input, .dup-fssp-registry-search-settings button').forEach((control) => { control.disabled = true; });
         modal.querySelector('.dup-fssp-registry-search-submit').disabled = true;
+        modal.querySelector('.dup-fssp-registry-search-restart').hidden = true;
         const stop = modal.querySelector('.dup-fssp-registry-search-stop');
         stop.disabled = false;
         stop.hidden = false;
-        stop.textContent = activeRun?.paused ? 'Продолжить' : 'Стоп';
-        stop.classList.toggle('is-paused', !!activeRun?.paused);
-        stop.setAttribute('aria-pressed', String(!!activeRun?.paused));
+    }
+
+    function showIdleControls(modal, run) {
+        modal.querySelectorAll('.dup-fssp-registry-search-settings input, .dup-fssp-registry-search-settings button').forEach((control) => { control.disabled = false; });
+        modal.querySelectorAll('[data-registry-type]').forEach((block) => {
+            const tbody = block.querySelector('tbody');
+            if (!tbody.rows.length) appendInputRow(tbody);
+            updateCollectAllFields(block);
+        });
+        modal.querySelector('.dup-fssp-registry-search-stop').hidden = true;
+        modal.querySelector('.dup-fssp-registry-search-submit').disabled = false;
+        modal.querySelector('.dup-fssp-registry-search-restart').hidden = run.status === 'complete';
     }
 
     let activeRun = null;
@@ -744,18 +757,13 @@
             #${MODAL_ID} .dup-fssp-registry-search-action-primary:hover:not(:disabled) {
                 background: var(--fssp-search-accent-dark);
             }
-            #${MODAL_ID} .dup-fssp-registry-search-stop[hidden] { display: none; }
+            #${MODAL_ID} .dup-fssp-registry-search-footer button[hidden] { display: none; }
             #${MODAL_ID} .dup-fssp-registry-search-stop {
                 border-color: #a85b35;
                 background: #fff7f1;
                 color: #8a3f20;
             }
             #${MODAL_ID} .dup-fssp-registry-search-stop:hover:not(:disabled) { background: #f9e6d9; }
-            #${MODAL_ID} .dup-fssp-registry-search-stop.is-paused {
-                border-color: var(--fssp-search-accent-dark);
-                background: #e6f3ed;
-                color: var(--fssp-search-accent-dark);
-            }
             #${MODAL_ID} button:disabled { cursor: default; opacity: .55; }
             html.dup-ext-screenshot-mode .${UI_CLASS},
             html.dup-ui-hide-fssp-registry-search .${UI_CLASS} { display: none !important; }
@@ -1199,7 +1207,8 @@
                     <div class="dup-fssp-registry-search-footer">
                         <button type="button" class="dup-fssp-registry-search-action dup-fssp-registry-search-export" disabled>Выгрузить в Excel</button>
                         <button type="button" class="dup-fssp-registry-search-action dup-fssp-registry-search-cancel">Закрыть</button>
-                        <button type="button" class="dup-fssp-registry-search-action dup-fssp-registry-search-stop" aria-pressed="false" hidden>Стоп</button>
+                        <button type="button" class="dup-fssp-registry-search-action dup-fssp-registry-search-stop" hidden>Стоп</button>
+                        <button type="button" class="dup-fssp-registry-search-action dup-fssp-registry-search-restart" hidden>Начать сначала</button>
                         <button type="button" class="dup-fssp-registry-search-action dup-fssp-registry-search-action-primary dup-fssp-registry-search-submit">Поиск</button>
                     </div>
                     <div class="dup-fssp-registry-search-progress" hidden>
@@ -1237,7 +1246,8 @@
         const close = () => closeModal();
         modal.querySelector('.dup-fssp-registry-search-close').addEventListener('click', close);
         modal.querySelector('.dup-fssp-registry-search-cancel').addEventListener('click', close);
-        modal.querySelector('.dup-fssp-registry-search-stop').addEventListener('click', () => toggleSearchPause(modal));
+        modal.querySelector('.dup-fssp-registry-search-stop').addEventListener('click', () => stopSearch(modal));
+        modal.querySelector('.dup-fssp-registry-search-restart').addEventListener('click', () => startSearch(modal, true));
         modal.querySelector('.dup-fssp-registry-search-submit').addEventListener('click', () => startSearch(modal));
         modal.querySelector('.dup-fssp-registry-search-export').addEventListener('click', () => exportSearchResults(modal));
         modal.addEventListener('mousedown', (event) => {
@@ -1299,12 +1309,10 @@
         modal.querySelector('.dup-fssp-registry-search-notice').textContent = '';
         modal.querySelector('.dup-fssp-registry-search-notice').removeAttribute('data-tone');
         modal.querySelector('.dup-fssp-registry-search-submit').disabled = false;
+        modal.querySelector('.dup-fssp-registry-search-restart').hidden = true;
         const stopButton = modal.querySelector('.dup-fssp-registry-search-stop');
         stopButton.hidden = true;
         stopButton.disabled = false;
-        stopButton.textContent = 'Стоп';
-        stopButton.classList.remove('is-paused');
-        stopButton.setAttribute('aria-pressed', 'false');
     }
 
     function openModal() {
@@ -1325,7 +1333,6 @@
         if (activeRun && (activeRun.status === 'running' || activeRun.status === 'paused')) {
             activeRun.status = 'cancelled';
             activeRun.controller.abort();
-            activeRun.pauseWaiters.splice(0).forEach((resolve) => resolve());
         }
         activeRun = null;
         void clearSavedRun().catch((error) => console.warn('[FSSP Registry Search]', error.message));
@@ -1372,19 +1379,6 @@
             const hasCriteria = Object.values(values).some(Boolean);
             return collectAll || hasCriteria ? { index, row, values, fields, typeId, collectAll, matches: new Map() } : null;
         }).filter(Boolean);
-    }
-
-    function lockDebtorRows(modal, debtors) {
-        modal.querySelectorAll('.dup-fssp-registry-search-input-table tbody').forEach((tbody) => {
-            Array.from(tbody.querySelectorAll(`tr.${ROW_CLASS}`)).forEach((row) => {
-                if (!debtors.some((debtor) => debtor.row === row)) row.remove();
-            });
-            updateRowNumbers(tbody);
-        });
-        debtors.forEach((debtor) => {
-            debtor.row.querySelectorAll('input').forEach((input) => { input.readOnly = true; });
-        });
-        renderSearchResults(modal, debtors);
     }
 
     function buildMatchUrl(registryId, match) {
@@ -1723,7 +1717,6 @@
 
     async function fetchJson(url, signal, run) {
         for (let attempt = 1; ; attempt += 1) {
-            if (run) await waitForRunResume(run);
             if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
             const controller = new AbortController();
             const abort = () => controller.abort();
@@ -1731,13 +1724,20 @@
             const timeout = setTimeout(abort, 45000);
             let failure;
             try {
-                const response = await fetch(url.toString(), {
+                const cancelled = new Promise((resolve, reject) => {
+                    controller.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
+                });
+                const request = fetch(url.toString(), {
                     method: 'GET',
+                    cache: 'no-store',
                     credentials: 'include',
                     headers: { 'X-Requested-With': 'XMLHttpRequest' },
                     signal: controller.signal
-                });
-                const responseText = await response.text();
+                }).then(async (response) => ({
+                    response,
+                    text: response.ok ? await response.text() : ''
+                }));
+                const { response, text } = await Promise.race([request, cancelled]);
                 if (!response.ok) {
                     const error = new Error(`HTTP ${response.status}`);
                     error.permanent = response.status >= 400 && response.status < 500 && ![408, 429].includes(response.status);
@@ -1749,7 +1749,7 @@
                     throw error;
                 }
                 try {
-                    const json = JSON.parse(responseText);
+                    const json = JSON.parse(text);
                     if (attempt > 1 && activeRun === run) {
                         const modal = document.getElementById(MODAL_ID);
                         if (modal) setNotice(modal, 'Связь восстановлена. Поиск продолжается без пропуска реестров.');
@@ -1772,14 +1772,6 @@
             }
             await waitForRetry(delay, signal);
         }
-    }
-
-    function waitForRunResume(run) {
-        if (run.controller.signal.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
-        if (!run.paused) return Promise.resolve();
-        return new Promise((resolve) => run.pauseWaiters.push(resolve)).then(() => {
-            if (run.controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
-        });
     }
 
     function extractRegistryPageRows(json, seenRegistryIds) {
@@ -1812,10 +1804,10 @@
         const endpoint = gridState.url || `${LIST_PATH}/data`;
         const seenRegistryIds = new Set();
         let totalPages = 1;
-        for (let page = 1; page <= totalPages; page += 1) {
-            await waitForRunResume(run);
+        for (let page = 1; page <= totalPages && !run.controller.signal.aborted; page += 1) {
             setProgress(modal, page - 1, totalPages, `Загружаю страницу ${page}`, `${page} / ${totalPages} стр.`);
             const json = await fetchJson(buildRequestUrl(endpoint, { ...baseParams, page }), run.controller.signal, run);
+            if (run.controller.signal.aborted) break;
             totalPages = Math.max(1, Number(json && json.total || totalPages));
             run.totalPages = totalPages;
             const filteredJson = { ...json, rows: (json.rows || []).filter((item) => registryMatchesFilters(item.cell, run.filters)) };
@@ -1832,22 +1824,36 @@
         return { totalPages, registryCount: seenRegistryIds.size };
     }
 
-    async function collectRegistryRows(registryId, run) {
+    async function collectRegistryRows(registryId, fingerprint, run, modal) {
         const endpoint = `${LIST_PATH}/${encodeURIComponent(registryId)}/typedata`;
         const baseParams = { _search: false, rows: DETAIL_PAGE_SIZE, page: 1, sidx: 'Id', sord: 'asc' };
-        await waitForRunResume(run);
-        const firstPage = await fetchJson(buildRequestUrl(endpoint, baseParams), run.controller.signal, run);
-        const totalPages = Math.max(1, Number(firstPage && firstPage.total || 1));
-        const totalRows = Math.max(0, Number(firstPage && firstPage.records || 0));
-        const sourceRows = Array.isArray(firstPage && firstPage.rows) ? firstPage.rows.slice() : [];
-        for (let page = 2; page <= totalPages; page += 1) {
-            await waitForRunResume(run);
-            const json = await fetchJson(buildRequestUrl(endpoint, { ...baseParams, page }), run.controller.signal, run);
-            if (Array.isArray(json && json.rows)) sourceRows.push(...json.rows);
+        const signal = run.controller.signal;
+        const pending = run.pendingRegistryRows ??= new Map();
+        const key = `${fingerprint}:${registryId}`;
+        let progress = pending.get(key);
+        if (!progress) {
+            const first = await fetchJson(buildRequestUrl(endpoint, baseParams), signal, run);
+            if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+            progress = {
+                totalPages: Math.max(1, Number(first?.total || 1)),
+                totalRows: Math.max(0, Number(first?.records || 0)),
+                nextPage: 2,
+                rows: Array.isArray(first?.rows) ? first.rows.slice() : []
+            };
+            pending.set(key, progress);
         }
+        while (progress.nextPage <= progress.totalPages) {
+            const page = progress.nextPage;
+            setNotice(modal, `Реестр ${registryId}: загружаю часть ${page} из ${progress.totalPages}.`);
+            const json = await fetchJson(buildRequestUrl(endpoint, { ...baseParams, page }), signal, run);
+            if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+            if (Array.isArray(json?.rows)) progress.rows.push(...json.rows);
+            progress.nextPage += 1;
+        }
+        pending.delete(key);
         return {
-            totalRows,
-            rows: sourceRows.map((item, position) => ({
+            totalRows: progress.totalRows,
+            rows: progress.rows.map((item, position) => ({
                 rowId: normalizeText((item && item.id) || (item && item.cell && item.cell.Id)),
                 position,
                 cell: item && item.cell && typeof item.cell === 'object' ? item.cell : {}
@@ -1891,7 +1897,8 @@
             return;
         }
         if (isNoDataRegistry(registry)) { run.checkedRegistries.add(fingerprint); return; }
-        const registryData = await collectRegistryRows(registry.registryId, run);
+        const registryData = await collectRegistryRows(registry.registryId, fingerprint, run, modal);
+        if (run.controller.signal.aborted) return;
         if (!registryData.rows.length) { run.checkedRegistries.add(fingerprint); return; }
         let resultsChanged = false;
         const departments = run.registryDepartments.get(fingerprint) || [run.departments[run.departmentIndex]];
@@ -1941,27 +1948,22 @@
         let pageCompleted = 0;
         const workers = Array.from({ length: Math.min(REQUEST_CONCURRENCY, Math.max(1, registries.length)) }, async () => {
             while (!run.controller.signal.aborted) {
-                await waitForRunResume(run);
                 const index = cursor;
                 cursor += 1;
                 if (index >= registries.length) return;
-                try {
-                    await inspectRegistry(registries[index], run, modal);
-                } catch (error) {
-                    if (isAbortError(error)) throw error;
-                    run.errorCount += 1;
-                    throw error;
-                } finally {
-                    run.completed += 1;
-                    pageCompleted += 1;
-                    setProgress(
-                        modal,
-                        (page - 1) + (pageCompleted / Math.max(1, registries.length)),
-                        totalPages,
-                        `Проверяю страницу ${page} из ${totalPages}`,
-                        `проверено ${run.completed} · найдено ${countMatches(run.debtors)}`
-                    );
-                }
+                const registry = registries[index];
+                const wasChecked = run.checkedRegistries.has(registryFingerprint(registry));
+                await inspectRegistry(registry, run, modal);
+                if (run.controller.signal.aborted) return;
+                if (!wasChecked) run.completed += 1;
+                pageCompleted += 1;
+                setProgress(
+                    modal,
+                    (page - 1) + (pageCompleted / Math.max(1, registries.length)),
+                    totalPages,
+                    `Проверяю страницу ${page} из ${totalPages}`,
+                    `проверено ${run.completed} · найдено ${countMatches(run.debtors)}`
+                );
             }
         });
         await Promise.all(workers);
@@ -1972,11 +1974,10 @@
             const department = run.departments[run.departmentIndex];
             if (currentDepartment()?.key !== department.key) throw new Error('Активный департамент изменился. Поиск остановлен.');
             setNotice(modal, `Ищу: ${department.label} (depid ${department.depid}), ${run.departmentIndex + 1}/${run.departments.length} департаментов…`);
-            setProgress(modal, 0, 1, 'Подготовка поиска', '');
+            setProgress(modal, 0, 1, 'Подготовка поиска', `Проверено ${run.completed} · найдено ${countMatches(run.debtors)}`);
             const gridState = await getGridState();
             const result = await scanFilteredRegistryPages(searchGridState(gridState, run), run, modal);
             if (run.controller.signal.aborted) return;
-            await waitForRunResume(run);
             run.completedDepartments = run.departmentIndex + 1;
             if (run.departmentIndex + 1 < run.departments.length) {
                 run.departmentIndex += 1;
@@ -1995,44 +1996,40 @@
             if (isAbortError(error) || run.controller.signal.aborted) return;
             run.status = 'failed';
             run.controller.abort();
+            run.errorCount += 1;
             await saveRun(run, 'failed').catch(() => {});
             setProgress(modal, 0, 1, 'Поиск прерван — результат частичный', `Проверено ${run.completed} · найдено ${countMatches(run.debtors)}`);
             setNotice(modal, `${searchOutcome(run)} Причина: ${error?.message || 'Неизвестная ошибка.'}`, 'error');
         } finally {
-            if (activeRun === run && run.status !== 'running' && run.status !== 'paused') {
-                modal.querySelector('.dup-fssp-registry-search-submit').disabled = false;
-                modal.querySelector('.dup-fssp-registry-search-stop').hidden = true;
-            }
+            if (activeRun === run && ['complete', 'failed'].includes(run.status)) showIdleControls(modal, run);
         }
     }
 
-    function toggleSearchPause(modal) {
+    function stopSearch(modal) {
         const run = activeRun;
-        if (!run || (run.status !== 'running' && run.status !== 'paused')) return;
-        const stopButton = modal.querySelector('.dup-fssp-registry-search-stop');
-        if (run.status === 'running') {
-            run.status = 'paused';
-            run.paused = true;
-            stopButton.textContent = 'Продолжить';
-            stopButton.classList.add('is-paused');
-            stopButton.setAttribute('aria-pressed', 'true');
-            setNotice(modal, 'Поиск приостановлен. Уже начатые запросы завершаются, новые не запускаются.');
-            void saveRun(run, 'paused').catch((error) => setNotice(modal, error.message, 'error'));
-            return;
-        }
-        run.status = 'running';
-        run.paused = false;
-        stopButton.textContent = 'Стоп';
-        stopButton.classList.remove('is-paused');
-        stopButton.setAttribute('aria-pressed', 'false');
-        run.pauseWaiters.splice(0).forEach((resolve) => resolve());
-        setNotice(modal, 'Поиск продолжен.');
-        void saveRun(run, 'running').catch((error) => setNotice(modal, error.message, 'error'));
+        if (run?.status !== 'running') return;
+        run.status = 'paused';
+        run.controller.abort();
+        showIdleControls(modal, run);
+        const progress = modal.querySelector('.dup-fssp-registry-search-progress-label');
+        progress.textContent = 'Поиск остановлен';
+        setNotice(modal, 'Поиск остановлен. Нажмите «Поиск», чтобы продолжить, или «Начать сначала». Изменённые условия при продолжении действуют на ещё не проверенные реестры.');
+        void saveRun(run, 'paused').catch((error) => {
+            if (activeRun === run) setNotice(modal, error.message, 'error');
+        });
     }
 
-    function startSearch(modal) {
+    function searchConditions(filters, debtors, departments) {
+        return JSON.stringify([
+            filters,
+            debtors.map(({ typeId, values, collectAll }) => [typeId, Object.entries(values).filter(([, value]) => value), !!collectAll]),
+            departments.map(({ key }) => key).sort()
+        ]);
+    }
+
+    function startSearch(modal, restart = false) {
         if (restoringSession) { setNotice(modal, 'Подождите восстановления предыдущего поиска.'); return; }
-        if (activeRun && (activeRun.status === 'running' || activeRun.status === 'paused')) return;
+        if (activeRun?.status === 'running') return;
         const filters = readRegistryFilters(modal);
         const typeFilter = filters.find((rule) => rule.field === 'TypeName');
         const debtors = readDebtors(modal).filter((debtor) => !typeFilter || (Array.isArray(typeFilter.data) ? typeFilter.data : [typeFilter.data]).includes(REGISTRY_TYPES.find((type) => type.id === debtor.typeId).name));
@@ -2046,30 +2043,32 @@
         const departments = collectDepartments().filter((department) => selected.includes(department.key));
         if (!departments.length) { setNotice(modal, 'Выберите хотя бы один департамент.', 'error'); return; }
         departments.sort((left, right) => Number(right.active) - Number(left.active));
-        lockDebtorRows(modal, debtors);
-        modal.querySelectorAll('.dup-fssp-registry-search-settings').forEach((block) => { block.open = false; });
-        modal.querySelectorAll('.dup-fssp-registry-search-settings input, .dup-fssp-registry-search-settings button').forEach((control) => { control.disabled = true; });
-        modal.querySelector('.dup-fssp-registry-search-submit').disabled = true;
-        const stopButton = modal.querySelector('.dup-fssp-registry-search-stop');
-        stopButton.hidden = false;
-        stopButton.disabled = false;
-        stopButton.textContent = 'Стоп';
-        stopButton.classList.remove('is-paused');
-        stopButton.setAttribute('aria-pressed', 'false');
-        activeRun = {
+        const previous = !restart && ['paused', 'failed'].includes(activeRun?.status) ? activeRun : null;
+        const sameConditions = previous &&
+            searchConditions(filters, debtors, departments) === searchConditions(previous.filters, previous.debtors, previous.departments);
+        const run = {
             status: 'running',
-            paused: false,
-            pauseWaiters: [],
             controller: new AbortController(),
-            debtors,
+            debtors: sameConditions ? previous.debtors : debtors,
             filters,
-            completed: 0,
+            departments: sameConditions ? previous.departments : departments,
+            departmentIndex: sameConditions ? previous.departmentIndex : 0,
+            completedDepartments: sameConditions ? previous.completedDepartments : 0,
+            checkedRegistries: previous?.checkedRegistries ?? new Set(),
+            registryDepartments: sameConditions ? previous.registryDepartments : new Map(),
+            pendingRegistryRows: sameConditions ? previous.pendingRegistryRows : new Map(),
+            completed: previous?.completed ?? 0,
+            skipped: 0,
             errorCount: 0,
             discovered: 0,
             totalPages: 1
         };
-        Object.assign(activeRun, { departments, departmentIndex: 0, checkedRegistries: new Set(), registryDepartments: new Map(), skipped: 0 });
-        void continueDepartmentSearch(activeRun, modal);
+        activeRun = run;
+        // Result groups capture their input criteria and pagination callbacks.
+        if (!sameConditions) renderSearchResults(modal, []);
+        renderSearchResults(modal, run.debtors);
+        showRunningControls(modal);
+        void continueDepartmentSearch(run, modal);
     }
 
     function waitFor(predicate, timeoutMs) {

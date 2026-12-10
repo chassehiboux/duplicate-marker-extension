@@ -69,8 +69,12 @@ test('collect all reads every page, keeps empty rows and exports the mode to Exc
         const debtor = { ...query('1', { FullName: 'Игнорировать' }), collectAll: true };
         const other = query('2', { FullName: 'Иванов' });
         const run = { debtors: [debtor, other], checkedRegistries: new Set(), skipped: 0, controller: new AbortController(), departments: [{}], departmentIndex: 0 };
-        await api.inspectRegistry({ registryId: '42', typeId: '1' }, run, { querySelector: () => null });
+        const notice = { dataset: {}, removeAttribute() {} };
+        await api.inspectRegistry({ registryId: '42', typeId: '1' }, run, {
+            querySelector: selector => selector.endsWith('-notice') ? notice : null
+        });
         assert.deepEqual(requested, [1, 2]);
+        assert.match(notice.textContent, /42.*2 из 2/);
         assert.equal(debtor.matches.size, 3);
         assert.equal(other.matches.size, 0);
         const xml = Buffer.from(await api.buildSearchWorkbook([debtor]).arrayBuffer()).toString('utf8');
@@ -322,22 +326,105 @@ test('cancel interrupts retry backoff immediately', async () => {
     await assert.rejects(waiting, error => error.name === 'AbortError');
 });
 
-test('a hung request times out and is retried without losing its URL', async () => {
+test('a hung response body times out even if it ignores abort, and retries the same page', async () => {
     const originalTimer = context.setTimeout;
-    let calls = 0;
+    const calls = [];
     context.setTimeout = fn => setTimeout(fn, 1);
     context.fetch = async (url, options) => {
-        calls++;
-        if (calls === 1) return new Promise((resolve, reject) => {
-            options.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
-        });
+        calls.push({ url, options });
+        if (calls.length === 1) return { ok: true, text: () => new Promise(() => {}) };
         return { ok: true, text: async () => '{"records":1}' };
     };
     try {
-        const result = await context.fetchJson(new URL('https://example.test/registry'), new AbortController().signal);
+        const url = new URL('https://example.test/registry?page=16');
+        const result = await context.fetchJson(url, new AbortController().signal);
         assert.equal(result.records, 1);
-        assert.equal(calls, 2);
+        assert.deepEqual(calls.map(call => call.url), [url.href, url.href]);
+        assert.ok(calls[0].options.signal.aborted);
+        assert.equal(calls[1].options.cache, 'no-store');
     } finally { context.setTimeout = originalTimer; }
+});
+
+test('stopping within a registry preserves its downloaded pages for continuation', async () => {
+    const requested = [];
+    const debtor = { ...query('1', {}), collectAll: true };
+    const registry = { registryId: '42', typeId: '1' };
+    const run = { debtors: [debtor], checkedRegistries: new Set(), controller: new AbortController(), departments: [{}], departmentIndex: 0 };
+    const notice = { dataset: {}, removeAttribute() {} };
+    const modal = { querySelector: selector => selector.endsWith('-notice') ? notice : null };
+    context.fetch = async url => {
+        const page = Number(new URL(url).searchParams.get('page'));
+        requested.push(page);
+        if (requested.length === 2) run.controller.abort();
+        return { ok: true, text: async () => JSON.stringify({ total: 3, records: 3, rows: [{ id: String(page), cell: {} }] }) };
+    };
+    await assert.rejects(api.inspectRegistry(registry, run, modal), error => error.name === 'AbortError');
+    assert.equal(run.checkedRegistries.size, 0);
+    assert.equal(debtor.matches.size, 0);
+    await api.inspectRegistry(registry, { ...run, controller: new AbortController() }, modal);
+    assert.deepEqual(requested, [1, 2, 2, 3]);
+    assert.equal(debtor.matches.size, 3);
+    assert.equal(run.checkedRegistries.size, 1);
+});
+
+test('the same dialog can continue, change filters, restart, and search again after completion', () => {
+    const department = { key: 'base|39', active: true };
+    const settings = { open: true };
+    const filter = { disabled: false };
+    const elements = new Map();
+    const modal = {
+        querySelector(selector) {
+            if (!elements.has(selector)) elements.set(selector, { dataset: {}, removeAttribute() {} });
+            return elements.get(selector);
+        },
+        querySelectorAll(selector) {
+            if (selector.endsWith('-settings')) return [settings];
+            if (selector.endsWith('button')) return [filter];
+            return [];
+        }
+    };
+    const ui = vm.createContext({ ...context, department, modal, query });
+    vm.runInContext(source.replace('    function initialize() {', `
+        restoringSession = false;
+        let filters = [];
+        readRegistryFilters = () => filters;
+        readDebtors = () => [query('1', { FullName: 'Иванов' })];
+        selectedChoices = () => [department.key];
+        collectDepartments = () => [department];
+        renderSearchResults = () => {};
+        continueDepartmentSearch = () => {};
+        saveRun = () => Promise.resolve();
+        globalThis.controls = {
+            search: (restart) => { startSearch(modal, restart); return activeRun; },
+            stop: () => stopSearch(modal),
+            edit: () => { filters = [{ field: 'FileName', op: 'cn', data: 'test' }]; },
+            complete: () => { activeRun.status = 'complete'; showIdleControls(modal, activeRun); }
+        };
+        function initialize() {`), ui);
+    const submit = modal.querySelector('.dup-fssp-registry-search-submit');
+    const restart = modal.querySelector('.dup-fssp-registry-search-restart');
+    const original = ui.controls.search();
+    original.checkedRegistries.add('checked');
+    original.debtors[0].matches.set('match', {});
+    assert.ok(filter.disabled && submit.disabled && restart.hidden);
+    ui.controls.stop();
+    assert.ok(original.controller.signal.aborted);
+    assert.ok(!filter.disabled && !submit.disabled && !restart.hidden);
+    const resumed = ui.controls.search();
+    assert.ok(resumed.checkedRegistries.has('checked') && resumed.debtors[0].matches.has('match'));
+    ui.controls.stop();
+    ui.controls.edit();
+    const changed = ui.controls.search();
+    assert.ok(changed.checkedRegistries.has('checked'));
+    assert.equal(changed.debtors[0].matches.size, 0);
+    assert.equal(changed.filters[0].data, 'test');
+    ui.controls.stop();
+    const restarted = ui.controls.search(true);
+    assert.equal(restarted.checkedRegistries.size, 0);
+    restarted.checkedRegistries.add('checked');
+    ui.controls.complete();
+    assert.ok(!filter.disabled && !submit.disabled);
+    assert.equal(ui.controls.search().checkedRegistries.size, 0);
 });
 
 test('checkpoint converts result Maps and registry Sets to portable JSON', () => {
