@@ -2,7 +2,9 @@
 .seasonal-theme-settings-header-item {
     display: flex;
     align-items: center;
-    margin-left: 10px;
+    flex: none;
+    gap: 8px;
+    margin-inline-start: 10px;
     padding: 0 4px;
 }
 
@@ -34,15 +36,70 @@
     outline-offset: 2px;
 }
 
-.seasonal-theme-settings-header-item {
-    gap: 8px;
+.seasonal-theme-settings-header-item > label {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin: 0;
+    white-space: nowrap;
+    cursor: pointer;
 }
 
-.seasonal-theme-settings-header-item label {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    margin: 0;
+.seasonal-theme-settings-header-item input[type="checkbox"] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+}
+
+.seasonal-theme-switch-track {
+    position: relative;
+    width: 44px;
+    height: 20px;
+}
+
+.seasonal-theme-switch-track::before,
+.seasonal-theme-switch-track::after {
+    position: absolute;
+    content: "";
+    transition: background-color 0.2s ease-in-out, transform 0.2s ease-in-out;
+}
+
+.seasonal-theme-switch-track::before {
+    inset: 4px 7px;
+    border-radius: 8px;
+    background: rgb(0 0 0 / 30%);
+}
+
+.seasonal-theme-switch-track::after {
+    inset: 0 auto 0 2px;
+    width: 20px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 0 5px rgb(0 0 0 / 30%);
+}
+
+.seasonal-theme-settings-header-item input:checked + .seasonal-theme-switch-track::before {
+    background: rgb(217 83 79 / 50%);
+}
+
+.seasonal-theme-settings-header-item input:checked + .seasonal-theme-switch-track::after {
+    transform: translateX(20px);
+    background: #d9534f;
+}
+
+.seasonal-theme-settings-header-item input:focus-visible + .seasonal-theme-switch-track {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+    border-radius: 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .seasonal-theme-switch-track::before,
+    .seasonal-theme-switch-track::after {
+        transition: none;
+    }
 }
 
 .seasonal-theme-settings-header-item[hidden],

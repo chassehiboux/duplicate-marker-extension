@@ -248,8 +248,12 @@
             const label = document.createElement('label');
             const checkbox = document.createElement('input');
             checkbox.type = 'checkbox';
+            checkbox.setAttribute('role', 'switch');
             const caption = document.createElement('span');
-            label.append(checkbox, caption);
+            const track = document.createElement('span');
+            track.className = 'seasonal-theme-switch-track';
+            track.setAttribute('aria-hidden', 'true');
+            label.append(caption, checkbox, track);
             const gear = document.createElement('button');
             gear.type = 'button';
             gear.className = 'seasonal-theme-settings-launcher';
@@ -280,7 +284,13 @@
         gear.hidden = !showSettings;
         checkbox.checked = visible;
         caption.textContent = active === 'spring' ? 'Весна' : 'Новый год';
-        if (host.parentElement !== header) header.append(host);
+        const dataMartSwitch = header.querySelector('#dmartSwicher');
+        const dataMartItem = Array.from(header.children).find((item) => item.contains(dataMartSwitch));
+        if (dataMartItem) {
+            if (host.nextElementSibling !== dataMartItem) header.insertBefore(host, dataMartItem);
+        } else if (host.parentElement !== header) {
+            header.append(host);
+        }
     }
 
     window.PYRAMID_THEME_SETTINGS = {
