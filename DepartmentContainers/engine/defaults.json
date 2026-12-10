@@ -2,7 +2,24 @@
   {
     "id": 1,
     "priority": 900,
-    "condition": { "urlFilter": "|http://ctr.localhost/whoami^", "resourceTypes": ["xmlhttprequest"] },
-    "action": { "type": "redirect", "redirect": { "url": "data:application/json,%7B%7D" } }
+    "condition": {
+      "urlFilter": "|http://ctr.localhost/whoami^",
+      "resourceTypes": [
+        "xmlhttprequest"
+      ],
+      "initiatorDomains": [
+        "use strict",
+        "kgn.pyramid.vostok-electra.ru",
+        "pyramid.vostok-electra.ru",
+        "yuric.pyramid.vostok-electra.ru",
+        "81.pyramid.vostok-electra.ru"
+      ]
+    },
+    "action": {
+      "type": "redirect",
+      "redirect": {
+        "url": "data:application/json,%7B%7D"
+      }
+    }
   }
 ]

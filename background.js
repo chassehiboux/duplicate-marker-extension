@@ -11,6 +11,7 @@ try {
     importScripts('StageTimer/department_conflicts.js');
     importScripts(
         'department_containers_catalog.js',
+        'DepartmentContainers/engine_scope.js',
         'DepartmentContainers/engine/worker.js',
         'department_containers_chromium.js'
     );

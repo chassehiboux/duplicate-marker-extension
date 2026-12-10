@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import io
+import json
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -14,6 +15,7 @@ VERSION = "0.2.3"
 UPSTREAM = "https://github.com/Misyuk-T/splitsession"
 ARCHIVE_HASH = "56914cac384bd98fc26064bca1eac6f4b032b5ff9fddd4dda5e5a6120e4e580d"
 OUTPUT = Path(__file__).resolve().parents[1] / "DepartmentContainers" / "engine"
+SCOPE = "globalThis.DupDepartmentEngineScope"
 PATCHES = {
     "background.js": {
         # The app owns the entry point, toolbar and all extension-page messages.
@@ -37,6 +39,37 @@ PATCHES = {
         # The profile-wide service-worker sweep is outside the department feature.
         "load(e){return this.enabled=e,this.active}":
             "load(e){return this.enabled=!1,this.active}",
+        "setEnabled(e){if(e!==this.enabled){if(e)return this.turnOn();this.enabled=!1,await this.sw.setGuard(!1)}}":
+            "setEnabled(){this.enabled=!1;await this.sw.setGuard(!1)}",
+        "this.managed=new Set(Array.isArray(n)?n.filter(e=>typeof e==`string`):[])":
+            f"this.managed=new Set(Array.isArray(n)?n.filter(e=>{SCOPE}.hosts.includes(e)):[])",
+        "isManaged(e){return this.managed.has(T(o(e)))}":
+            "isManaged(e){return this.managed.has(o(e))}",
+        "return t.protocol!==`http:`&&t.protocol!==`https:`?null:{origin:t.origin,site:T(o(t.hostname))}":
+            f"return {SCOPE}.accepts(t)?{{origin:t.origin,site:t.hostname}}:null",
+        # Scope the listeners, script registration, and child/tab navigation independently.
+        "var ji={urls:[`<all_urls>`]},$={urls:[`<all_urls>`],types:[`main_frame`,`sub_frame`]}":
+            f"var ji={{urls:{SCOPE}.matches}},$={{urls:{SCOPE}.matches,types:[`main_frame`,`sub_frame`]}}",
+        "js:[`DepartmentContainers/engine/beacon.js`],matches:[`<all_urls>`],runAt:`document_start`,allFrames:!0,matchOriginAsFallback:!0":
+            f"js:[`DepartmentContainers/engine/beacon.js`],matches:{SCOPE}.matches,runAt:`document_start`,allFrames:!0,matchOriginAsFallback:!1",
+        "js:[`DepartmentContainers/engine/shim.js`],matches:[`<all_urls>`],runAt:`document_start`,allFrames:!0,matchOriginAsFallback:!0":
+            f"js:[`DepartmentContainers/engine/shim.js`],matches:{SCOPE}.matches,runAt:`document_start`,allFrames:!0,matchOriginAsFallback:!1",
+        "js:[...t.js],matches:[...e]":
+            f"js:[...t.js],matches:[...{SCOPE}.matches]",
+        "id:e,matches:[...n]":
+            f"id:e,matches:[...{SCOPE}.matches],matchOriginAsFallback:!1",
+        "async inherit(e,t,n){let{tabs:r}=this.d;":
+            f"async inherit(e,t,n){{if(n&&!n.startsWith(`about:blank#facet-`)&&!{SCOPE}.accepts(n))return;let{{tabs:r}}=this.d;",
+        "if(e.frameId===0&&Ne(e.url)!==null)":
+            f"if(e.frameId===0&&{SCOPE}.accepts(e.url)&&Ne(e.url)!==null)",
+        "let t=this.d.tabs.get(e.tabId);e.frameId===0&&this.d.restore.tabCommitted":
+            f"let t=this.d.tabs.get(e.tabId);if(t&&e.frameId===0&&/^https?:/i.test(e.url)&&!{SCOPE}.accepts(e.url)){{await this.d.assignments.unassign(e.tabId);t=void 0}}e.frameId===0&&this.d.restore.tabCommitted",
+        "startsWith(`facet/`)&&!o":
+            f"startsWith(`facet/`)&&!o&&{SCOPE}.accepts(i.url)",
+        "targetUrlPatterns:[`http://*/*`,`https://*/*`]":
+            f"targetUrlPatterns:{SCOPE}.matches,documentUrlPatterns:{SCOPE}.matches",
+        "if(!x(e))throw new I(`only http(s) URLs can be opened in a container`)":
+            f"if(!{SCOPE}.accepts(e))throw new I(`URL is outside Pyramid department containers`)",
     },
     "chunks/core-tBpcFk9z.js": {
         # A pyramid is the only visible glyph. The rest is the invisible restore marker.
@@ -44,6 +77,19 @@ PATCHES = {
             "function Yt(e,t,n=!1){return `▲`+Kt(t)}",
         "function Zt(e,t){return Jt(t)+e.replace(Xt,``)}":
             "function Zt(e,t){const n=tn(e);return n?`▲`+Kt(n):e}",
+        r"if(!e||!/^https?:\/\//i.test(e))return null;let t=e.indexOf(`#`)":
+            f"if(!{SCOPE}.accepts(e))return null;let t=e.indexOf(`#`)",
+        "function Fn(e){if(e.length>2048":
+            f"function Fn(e){{if(!{SCOPE}.accepts(e)||e.length>2048",
+        # Only exact Pyramid hosts receive the container's cookies or have browser cookies stripped.
+        "s({priority:2,condition:c(),action:{type:`modifyHeaders`":
+            f"for(const filter of {SCOPE}.requestFilters)s({{priority:2,condition:{{...c(),urlFilter:filter}},action:{{type:`modifyHeaders`",
+        "for(let e of r.hosts(i))":
+            f"for(let e of {SCOPE}.hosts)",
+        "wide:t.filter(e=>!e.hostOnly),widePlain:n.filter(e=>!e.hostOnly),hasHostOnly:t.some(e=>e.hostOnly)":
+            "wide:[],widePlain:[],hasHostOnly:!0",
+        "condition:{...c(),urlFilter:F},action:{type:`redirect`":
+            f"condition:{{...c(),urlFilter:F,initiatorDomains:{SCOPE}.hosts}},action:{{type:`redirect`",
     },
 }
 
@@ -71,6 +117,12 @@ def main():
     if hashlib.sha256(archive).hexdigest() != ARCHIVE_HASH:
         raise ValueError("Unexpected SplitSession Lite archive checksum")
 
+    catalog_path = OUTPUT.parents[1] / "department_containers_catalog.js"
+    host_source = catalog_path.read_text(encoding="utf-8").split("const DEPARTMENT_CONTAINER_CONFIG", 1)[0]
+    hosts = [line.split("'")[1] for line in host_source.splitlines() if line.strip().startswith("'")]
+    if not hosts:
+        raise ValueError("No Pyramid hosts in department catalog")
+
     OUTPUT.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="pyramid-session-engine-") as directory:
         root = Path(directory)
@@ -81,14 +133,22 @@ def main():
                 bundle.extract(entry, path=root)
         for entry, replacements in PATCHES.items():
             patch_release(root / entry, replacements)
+        patch_release(root / "shim.js", {
+            "n.protocol===`http:`||n.protocol===`https:`?n.href:null":
+                f"n.protocol===`https:`&&!n.port&&({json.dumps(hosts)}).includes(n.hostname)?n.href:null",
+        })
         subprocess.run(
             [str(args.esbuild.resolve()), "background.js", "--bundle", "--format=iife", "--target=chrome119",
              "--legal-comments=inline", "--banner:js=// Generated from SplitSession Lite v0.2.3 (MIT).",
              f"--outfile={OUTPUT / 'worker.js'}"],
             cwd=root, check=True,
         )
-        for entry in ("beacon.js", "shim.js", "rules/defaults.json"):
+        for entry in ("beacon.js", "shim.js"):
             (OUTPUT / Path(entry).name).write_bytes((root / entry).read_bytes())
+        rules = json.loads((root / "rules/defaults.json").read_text(encoding="utf-8"))
+        for rule in rules:
+            rule["condition"]["initiatorDomains"] = hosts
+        (OUTPUT / "defaults.json").write_text(json.dumps(rules, indent=2) + "\n", encoding="utf-8", newline="")
 
 
 if __name__ == "__main__":

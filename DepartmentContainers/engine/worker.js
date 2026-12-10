@@ -722,13 +722,13 @@
     };
     for (let t5 of e6.groups) {
       let { tabIds: e7, topLevelSite: o4 = null } = t5, c4 = () => ({ tabIds: [...e7], resourceTypes: [...Ye] });
-      s3({ priority: 2, condition: c4(), action: { type: `modifyHeaders`, requestHeaders: [{ header: `cookie`, operation: `remove` }], responseHeaders: Ct() } });
+      for (const filter of globalThis.DupDepartmentEngineScope.requestFilters) s3({ priority: 2, condition: { ...c4(), urlFilter: filter }, action: { type: `modifyHeaders`, requestHeaders: [{ header: `cookie`, operation: `remove` }], responseHeaders: Ct() } });
       let l4 = [];
-      for (let e8 of r3.hosts(i3)) {
+      for (let e8 of globalThis.DupDepartmentEngineScope.hosts) {
         let t6 = r3.cookiesForHost(e8, { secure: true, topLevelSite: o4, now: i3 });
         if (t6.length === 0) continue;
         let n5 = r3.cookiesForHost(e8, { secure: false, topLevelSite: o4, now: i3 });
-        l4.push({ host: e8, full: t6, plain: n5, wide: t6.filter((e9) => !e9.hostOnly), widePlain: n5.filter((e9) => !e9.hostOnly), hasHostOnly: t6.some((e9) => e9.hostOnly) });
+        l4.push({ host: e8, full: t6, plain: n5, wide: [], widePlain: [], hasHostOnly: true });
       }
       let u2 = [];
       for (let { host: e8, full: t6, wide: n5, hasHostOnly: r4 } of l4) n5.length > 0 && u2.push(...z(e8, false, I, Xe(e8), n5)), r4 && u2.push(...z(e8, true, I, Ze(e8), t6));
@@ -752,7 +752,7 @@
         s3({ priority: e8.priority, condition: r4, action: i4 }, a3);
       });
       let m2 = n4 === void 0 ? {} : { n: n4 };
-      s3({ priority: Ke, condition: { ...c4(), urlFilter: F }, action: { type: `redirect`, redirect: { url: R({ p: 1, ...m2 }) } } });
+      s3({ priority: Ke, condition: { ...c4(), urlFilter: F, initiatorDomains: globalThis.DupDepartmentEngineScope.hosts }, action: { type: `redirect`, redirect: { url: R({ p: 1, ...m2 }) } } });
       for (let [e8, l5] of it(r3, o4, i3, { pageKeyOf: a2, containerName: n4, frameSites: t5.frameSites })) s3({ priority: et(e8), condition: { ...c4(), urlFilter: F, initiatorDomains: [e8] }, action: { type: `redirect`, redirect: { url: R(l5) } } });
     }
     let c3 = xt(bt(o3.values(), e6.regexBudget)).map((e7) => ({ id: t4.next(), ...e7 })), l3 = c3.filter((e7) => e7.condition.regexFilter !== void 0).length;
@@ -1021,12 +1021,12 @@
   var Mn = 6e4;
   var Pn = 3e5;
   function G(e6) {
-    if (!e6 || !/^https?:\/\//i.test(e6)) return null;
+    if (!globalThis.DupDepartmentEngineScope.accepts(e6)) return null;
     let t4 = e6.indexOf(`#`);
     return t4 === -1 ? e6 : e6.slice(0, t4);
   }
   function Fn(e6) {
-    if (e6.length > 2048 || !/^[\x21-\x7e]+$/.test(e6)) return null;
+    if (!globalThis.DupDepartmentEngineScope.accepts(e6) || e6.length > 2048 || !/^[\x21-\x7e]+$/.test(e6)) return null;
     let t4 = e6.search(/[*^|]/);
     if (t4 === -1) return `|${e6}|`;
     let n4 = e6.slice(0, t4);
@@ -1631,7 +1631,7 @@
     async build(e6) {
       try {
         if (await this.call((e7) => this.menus.removeAll(e7)), e6.length === 0) return;
-        await this.call((e7) => this.menus.create({ id: Dt2, title: kt2, contexts: [`link`], targetUrlPatterns: [`http://*/*`, `https://*/*`] }, e7));
+        await this.call((e7) => this.menus.create({ id: Dt2, title: kt2, contexts: [`link`], targetUrlPatterns: globalThis.DupDepartmentEngineScope.matches, documentUrlPatterns: globalThis.DupDepartmentEngineScope.matches }, e7));
         for (let t4 of e6) await this.call((e7) => this.menus.create({ id: Ot2 + t4.id, parentId: Dt2, title: At2(t4.name), contexts: [`link`] }, e7)).catch((e7) => this.log(`warn`, `context menu: item not created`, String(e7)));
       } catch (e7) {
         this.log(`warn`, `context menu: could not be built`, String(e7));
@@ -2787,7 +2787,7 @@
       for (let [t5, n4] of this.suppressedUntil) n4 < e6 && this.suppressedUntil.delete(t5);
     }
   };
-  var On2 = [{ id: `facet-beacon`, js: [`DepartmentContainers/engine/beacon.js`], matches: [`<all_urls>`], runAt: `document_start`, allFrames: true, matchOriginAsFallback: true, world: `ISOLATED`, persistAcrossSessions: true }, { id: `facet-shim`, js: [`DepartmentContainers/engine/shim.js`], matches: [`<all_urls>`], runAt: `document_start`, allFrames: true, matchOriginAsFallback: true, world: `MAIN`, persistAcrossSessions: true }];
+  var On2 = [{ id: `facet-beacon`, js: [`DepartmentContainers/engine/beacon.js`], matches: globalThis.DupDepartmentEngineScope.matches, runAt: `document_start`, allFrames: true, matchOriginAsFallback: false, world: `ISOLATED`, persistAcrossSessions: true }, { id: `facet-shim`, js: [`DepartmentContainers/engine/shim.js`], matches: globalThis.DupDepartmentEngineScope.matches, runAt: `document_start`, allFrames: true, matchOriginAsFallback: false, world: `MAIN`, persistAcrossSessions: true }];
   var M2 = On2.map((e6) => e6.id);
   var kn2 = `pyramid_department_sessions`;
   function An2(e6, t4) {
@@ -2795,7 +2795,7 @@
     return n4(e6.js) === n4(t4.js) && r3(e6.matches) === r3(t4.matches) && e6.runAt === t4.runAt && !!e6.allFrames === t4.allFrames && !!e6.matchOriginAsFallback === t4.matchOriginAsFallback && (e6.world ?? `ISOLATED`) === t4.world && (e6.persistAcrossSessions ?? true) === t4.persistAcrossSessions;
   }
   function jn2(e6) {
-    return On2.map((t4) => ({ ...t4, js: [...t4.js], matches: [...e6] }));
+    return On2.map((t4) => ({ ...t4, js: [...t4.js], matches: [...globalThis.DupDepartmentEngineScope.matches] }));
   }
   async function Mn2(e6, t4 = [`<all_urls>`]) {
     let n4 = jn2(t4), r3 = await e6.getRegisteredContentScripts({ ids: M2 });
@@ -2941,7 +2941,7 @@
       if (this.scope !== e6 || this.matchesKey !== r3) {
         if (this.scope === `off` || this.matchesKey === `?`) await Mn2(this.deps.scripting, n4);
         else try {
-          await this.deps.scripting.updateContentScripts(M2.map((e7) => ({ id: e7, matches: [...n4] })));
+          await this.deps.scripting.updateContentScripts(M2.map((e7) => ({ id: e7, matches: [...globalThis.DupDepartmentEngineScope.matches], matchOriginAsFallback: false })));
         } catch {
           await Mn2(this.deps.scripting, n4);
         }
@@ -3343,11 +3343,9 @@
     async turnOn() {
       this.enabled || (await this.sw.removeAll(), this.enabled = true, await this.sw.setGuard(true));
     }
-    async setEnabled(e6) {
-      if (e6 !== this.enabled) {
-        if (e6) return this.turnOn();
-        this.enabled = false, await this.sw.setGuard(false);
-      }
+    async setEnabled() {
+      this.enabled = false;
+      await this.sw.setGuard(false);
     }
     async installed(e6) {
       (e6 === `install` || e6 === `update`) && this.active && await this.sw.removeAll().catch(() => {
@@ -3384,7 +3382,7 @@
     }
     async load(e6 = false, t4 = true) {
       let n4 = (await this.area.get(Zn2))[Zn2];
-      this.managed = new Set(Array.isArray(n4) ? n4.filter((e7) => typeof e7 == `string`) : []), this.guard = e6, this.beacon = t4, await this.writeRules();
+      this.managed = new Set(Array.isArray(n4) ? n4.filter((e7) => globalThis.DupDepartmentEngineScope.hosts.includes(e7)) : []), this.guard = e6, this.beacon = t4, await this.writeRules();
     }
     async setBeacon(e6) {
       if (this.beacon === e6) return this.ruleWrite;
@@ -3394,7 +3392,7 @@
       return [...this.managed].sort();
     }
     isManaged(e6) {
-      return this.managed.has(tt(k(e6)));
+      return this.managed.has(k(e6));
     }
     async noteContainerOrigin(e6) {
       let t4 = this.parse(e6);
@@ -3435,7 +3433,7 @@
     parse(e6) {
       try {
         let t4 = new URL(e6);
-        return t4.protocol !== `http:` && t4.protocol !== `https:` ? null : { origin: t4.origin, site: tt(k(t4.hostname)) };
+        return globalThis.DupDepartmentEngineScope.accepts(t4) ? { origin: t4.origin, site: t4.hostname } : null;
       } catch {
         return null;
       }
@@ -4035,6 +4033,7 @@
       this.childNonces.delete(e6);
     }
     async inherit(e6, t4, n4) {
+      if (n4 && !n4.startsWith(`about:blank#facet-`) && !globalThis.DupDepartmentEngineScope.accepts(n4)) return;
       let { tabs: r3 } = this.d;
       await this.d.ready();
       let i3 = n4 ? Dr.exec(n4)?.[1] : void 0;
@@ -4153,7 +4152,7 @@
     }
     handleBeforeNavigate(e6) {
       e6.tabId < 0 || this.d.ready().then(async () => {
-        if (e6.frameId === 0 && Rt(e6.url) !== null) {
+        if (e6.frameId === 0 && globalThis.DupDepartmentEngineScope.accepts(e6.url) && Rt(e6.url) !== null) {
           let t4 = await this.d.ctr.decision(e6);
           if (t4 !== null) {
             await this.d.ctr.apply(e6.tabId, e6.url, t4);
@@ -4166,6 +4165,10 @@
     handleCommitted(e6) {
       e6.tabId < 0 || (e6.frameId === 0 && e6.url === `about:blank` && this.d.own.blankCommittedIn(e6.tabId), this.d.ready().then(async () => {
         let t4 = this.d.tabs.get(e6.tabId);
+        if (t4 && e6.frameId === 0 && /^https?:/i.test(e6.url) && !globalThis.DupDepartmentEngineScope.accepts(e6.url)) {
+          await this.d.assignments.unassign(e6.tabId);
+          t4 = void 0;
+        }
         e6.frameId === 0 && this.d.restore.tabCommitted(e6.tabId, e6.url, t4?.containerId), t4 && (this.d.children.committed(e6.tabId, e6.url, t4), this.noteContainerOrigin(e6.url), e6.frameId === 0 && await this.d.containerRules.topLevelCommitted(e6.tabId, t4, e6.url));
       }));
     }
@@ -4534,7 +4537,7 @@
     }), t4);
   }
   var ai = (e6) => {
-    if (!xe(e6)) throw new I2(`only http(s) URLs can be opened in a container`);
+    if (!globalThis.DupDepartmentEngineScope.accepts(e6)) throw new I2(`URL is outside Pyramid department containers`);
   };
   var oi = class {
     d;
@@ -5029,8 +5032,8 @@
   J2({}), J2({}), J2({ windowId: { type: `integer`, minimum: 0, description: `Only the tabs of this window.` }, containerId: { type: `string`, minLength: 1, maxLength: 64, description: `Only the tabs of this container (name or ID).` } }), J2({ url: { type: `string`, minLength: 1, maxLength: 8192, description: `http or https address.` }, container: Ei, createIfMissing: { type: `boolean`, default: false, description: `Create the container when no container has that name. Default false.` }, active: { type: `boolean`, default: false, description: `Bring the new tab to the front. Default false (opens in the background).` }, windowId: { type: `integer`, minimum: 0, description: `Window to open the tab in. Default: the user's current window (as a background tab), or the agents' window (a separate window made on demand) when the user switched that on. A windowId you pass always wins.` }, wait: Q2 }, [`url`, `container`]), J2({ url: { type: `string`, minLength: 1, maxLength: 8192 }, active: { type: `boolean`, default: false, description: `Bring the new tab to the front. Default false.` }, windowId: { type: `integer`, minimum: 0, description: `Window to open the tab in. Default: the user's current window (as a background tab), or the agents' window (a separate window made on demand) when the user switched that on. A windowId you pass always wins.` }, wait: Q2 }, [`url`]), J2({ tabId: Y2, url: { type: `string`, minLength: 1, maxLength: 8192 }, wait: Q2 }, [`tabId`, `url`]), J2({ tabId: Y2, wait: Q2 }, [`tabId`]), J2({ tabId: Y2, wait: Q2 }, [`tabId`]), J2({ tabId: Y2, bypassCache: { type: `boolean`, default: false }, wait: Q2 }, [`tabId`]), J2({ tabId: Y2 }, [`tabId`]), J2({ tabId: Y2 }, [`tabId`]), J2({ tabId: Y2, container: { type: [`string`, `null`], maxLength: 64, description: `Container name or ID; null removes the tab from its container.` }, createIfMissing: { type: `boolean`, default: false }, reload: { type: `boolean`, default: true, description: `Reload the tab after the move (default true).` } }, [`tabId`, `container`]), J2({ tabId: Y2, maxChars: X2(2e4) }, [`tabId`]), J2({ tabId: Y2, selector: { type: `string`, minLength: 1, maxLength: 1e3, description: `CSS selector; default is the whole document.` }, maxChars: X2(5e4) }, [`tabId`]), J2({ tabId: Y2, maxChars: X2(6e4) }, [`tabId`]), J2({ tabId: Y2, format: { type: `string`, enum: [`png`, `jpeg`], default: `png` }, quality: { type: `integer`, minimum: 1, maximum: 100, default: 80, description: `JPEG quality (ignored for png).` }, fullPage: { type: `boolean`, default: false, description: `The whole page instead of the visible part.` } }, [`tabId`]), J2({ tabId: Y2, ...Z2, x: { type: `number`, minimum: 0, maximum: 1e5, description: `Viewport x (CSS pixels), with y, instead of a ref or selector.` }, y: { type: `number`, minimum: 0, maximum: 1e5 }, button: { type: `string`, enum: [`left`, `right`, `middle`], default: `left` }, clickCount: { type: `integer`, minimum: 1, maximum: 3, default: 1, description: `2 for a double click.` }, modifiers: ki }, [`tabId`]), J2({ tabId: Y2, ...Z2, x: { type: `number`, minimum: 0, maximum: 1e5 }, y: { type: `number`, minimum: 0, maximum: 1e5 } }, [`tabId`]), J2({ tabId: Y2, ...Z2, x: { type: `number`, minimum: 0, maximum: 1e5 }, y: { type: `number`, minimum: 0, maximum: 1e5 }, toRef: Di, toSelector: Oi, toX: { type: `number`, minimum: 0, maximum: 1e5 }, toY: { type: `number`, minimum: 0, maximum: 1e5 } }, [`tabId`]), J2({ tabId: Y2, ...Z2, text: { type: `string`, maxLength: 1e5 }, append: { type: `boolean`, default: false }, submit: { type: `boolean`, default: false }, slowly: { type: `boolean`, default: false } }, [`tabId`, `text`]), J2({ tabId: Y2, key: { type: `string`, minLength: 1, maxLength: 60 }, ...Z2, repeat: { type: `integer`, minimum: 1, maximum: 50, default: 1 } }, [`tabId`, `key`]), J2({ tabId: Y2, ...Z2, values: { type: `array`, minItems: 1, maxItems: 50, items: { type: `string`, maxLength: 1e3 }, description: `Option values or labels.` } }, [`tabId`, `values`]), J2({ tabId: Y2, ...Z2, paths: { type: `array`, minItems: 1, maxItems: 20, items: { type: `string`, minLength: 2, maxLength: 4096, pattern: `^/` }, description: `Absolute file paths.` } }, [`tabId`, `paths`]), J2({ tabId: Y2, ...Z2, to: { type: `string`, enum: [`top`, `bottom`] }, dx: { type: `number`, minimum: -1e5, maximum: 1e5 }, dy: { type: `number`, minimum: -1e5, maximum: 1e5 } }, [`tabId`]), J2({ tabId: Y2, text: { type: `string`, minLength: 1, maxLength: 1e3 }, textGone: { type: `string`, minLength: 1, maxLength: 1e3 }, ...Z2, state: { type: `string`, enum: [`visible`, `hidden`], default: `visible`, description: `For ref or selector.` }, timeout: { type: `integer`, minimum: 100, maximum: 3e4, default: 5e3 } }, [`tabId`]), J2({ tabId: Y2, code: { type: `string`, minLength: 1, maxLength: 2e5 }, awaitPromise: { type: `boolean`, default: true }, returnByValue: { type: `boolean`, default: true }, world: { type: `string`, enum: [`MAIN`, `ISOLATED`], default: `MAIN`, description: `Only MAIN is supported (see the SplitSession docs).` }, maxChars: X2(2e4) }, [`tabId`, `code`]), J2({ tabId: Y2, accept: { type: `boolean` }, promptText: { type: `string`, maxLength: 1e4 } }, [`tabId`, `accept`]), J2({ limit: { type: `integer`, minimum: 1, maximum: 2e3, default: 200 }, contains: { type: `string`, minLength: 1, maxLength: 500 }, level: { type: `string`, enum: [`info`, `warn`, `error`] } }), J2({ tabId: Y2, since: { type: `integer`, minimum: 0, default: 0 }, level: { type: `string`, enum: [`all`, `error`, `warning`, `info`, `log`, `debug`], default: `all` }, limit: { type: `integer`, minimum: 1, maximum: 500, default: 100 } }, [`tabId`]), J2({ tabId: Y2, since: { type: `integer`, minimum: 0, default: 0 }, filter: { type: `string`, minLength: 1, maxLength: 500 }, includeHeaders: { type: `boolean`, default: false }, limit: { type: `integer`, minimum: 1, maximum: 500, default: 100 } }, [`tabId`]), J2({ tabId: Y2, minutes: { type: `integer`, minimum: 1, maximum: 30, default: 5 }, stop: { type: `boolean`, default: false } }, [`tabId`]), J2({ tabId: Y2, width: { type: `integer`, minimum: 100, maximum: 5e3 }, height: { type: `integer`, minimum: 100, maximum: 5e3 }, clear: { type: `boolean`, default: false, description: `Back to the real size.` } }, [`tabId`]);
   var Ai = { Enter: { code: `Enter`, keyCode: 13, text: `\r` }, Tab: { code: `Tab`, keyCode: 9, text: `` }, Escape: { code: `Escape`, keyCode: 27, text: `` }, Backspace: { code: `Backspace`, keyCode: 8, text: `` }, Delete: { code: `Delete`, keyCode: 46, text: `` }, Insert: { code: `Insert`, keyCode: 45, text: `` }, Space: { key: ` `, code: `Space`, keyCode: 32, text: ` ` }, ArrowLeft: { code: `ArrowLeft`, keyCode: 37, text: `` }, ArrowUp: { code: `ArrowUp`, keyCode: 38, text: `` }, ArrowRight: { code: `ArrowRight`, keyCode: 39, text: `` }, ArrowDown: { code: `ArrowDown`, keyCode: 40, text: `` }, Home: { code: `Home`, keyCode: 36, text: `` }, End: { code: `End`, keyCode: 35, text: `` }, PageUp: { code: `PageUp`, keyCode: 33, text: `` }, PageDown: { code: `PageDown`, keyCode: 34, text: `` }, CapsLock: { code: `CapsLock`, keyCode: 20, text: `` }, ContextMenu: { code: `ContextMenu`, keyCode: 93, text: `` }, Shift: { code: `ShiftLeft`, keyCode: 16, text: ``, location: 1 }, Control: { code: `ControlLeft`, keyCode: 17, text: ``, location: 1 }, Alt: { code: `AltLeft`, keyCode: 18, text: ``, location: 1 }, Meta: { code: `MetaLeft`, keyCode: 91, text: ``, location: 1 } };
   for (let e6 = 1; e6 <= 12; e6++) Ai[`F${e6}`] = { code: `F${e6}`, keyCode: 111 + e6, text: `` };
-  var ji = { urls: [`<all_urls>`] };
-  var $2 = { urls: [`<all_urls>`], types: [`main_frame`, `sub_frame`] };
+  var ji = { urls: globalThis.DupDepartmentEngineScope.matches };
+  var $2 = { urls: globalThis.DupDepartmentEngineScope.matches, types: [`main_frame`, `sub_frame`] };
   function Mi(t4, n4, r3 = e) {
     let i3 = t4.browserEvents, a2 = r3.webRequest;
     E2(a2.onBeforeRequest, (e6) => i3.handleBeforeRequest(e6), $2), E2(a2.onSendHeaders, (e6) => i3.handleSendHeaders(e6), $2, [`requestHeaders`, `extraHeaders`]), E2(a2.onHeadersReceived, (e6) => void i3.handleResponse(e6), ji, [`responseHeaders`, `extraHeaders`]), E2(a2.onBeforeRedirect, (e6) => void i3.handleResponse(e6), ji, [`responseHeaders`, `extraHeaders`]), E2(a2.onCompleted, (e6) => i3.handleRequestDone(e6), $2), E2(a2.onErrorOccurred, (e6) => i3.handleRequestDone(e6), $2), E2(r3.tabs.onCreated, (e6) => i3.handleTabCreated(e6)), E2(r3.tabs.onRemoved, (e6, t5) => i3.handleTabRemoved(e6, t5)), E2(r3.tabs.onReplaced, (e6, t5) => i3.handleTabReplaced(e6, t5)), E2(r3.tabs.onAttached, (e6, t5) => {
@@ -5046,7 +5049,7 @@
       let o4 = i4.origin === s3 || (i4.url ?? ``).startsWith(`${s3}/`), c3;
       if (e6.type === `facet/api`) {
         return false;
-      } else if (e6.type.startsWith(`facet/`) && !o4) c3 = t4.handleContentMessage(e6, i4).catch((n5) => (t4.log(`error`, `${e6.type} failed`, String(n5)), { ok: false }));
+      } else if (e6.type.startsWith(`facet/`) && !o4 && globalThis.DupDepartmentEngineScope.accepts(i4.url)) c3 = t4.handleContentMessage(e6, i4).catch((n5) => (t4.log(`error`, `${e6.type} failed`, String(n5)), { ok: false }));
       else return false;
       return c3.then(a3), true;
     });

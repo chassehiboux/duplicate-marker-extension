@@ -8,8 +8,9 @@
     const ENTRY_URL = chrome.runtime.getURL(ENTRY_PAGE);
     const ENTRY_RULE_START = 19120;
     const TAB_RULE_START = 1000000000;
-    const { departments, colors, visibleOrder } = globalThis.DupDepartmentCatalog;
-    const hosts = Object.keys(colors);
+    const { departments, visibleOrder } = globalThis.DupDepartmentCatalog;
+    const scope = globalThis.DupDepartmentEngineScope;
+    const { hosts } = scope;
     const entryRules = hosts.map((host, index) => ({
         id: ENTRY_RULE_START + index,
         priority: 2,
@@ -25,13 +26,7 @@
     const tabKey = (id) => 'departmentContainerTab:' + id;
 
     function parseTarget(value) {
-        try {
-            const url = new URL(value);
-            return url.protocol === 'https:' && !url.port && !url.username && !url.password &&
-                Object.hasOwn(colors, url.hostname) ? url : null;
-        } catch {
-            return null;
-        }
+        return scope.accepts(value) && value.startsWith('https:') ? new URL(value) : null;
     }
 
     function parseExplicitDepartment(url) {
