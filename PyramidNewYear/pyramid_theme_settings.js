@@ -110,7 +110,7 @@
                 Object.freeze({
                     key: 'pageGarland',
                     label: 'Гирлянда вверху страницы',
-                    description: 'Большая гирлянда над основной страницей.'
+                    description: 'Мерцающие огни над меню, формой входа и выбором департамента.'
                 }),
                 Object.freeze({
                     key: 'modalGarland',
@@ -120,17 +120,17 @@
                 Object.freeze({
                     key: 'snowfall',
                     label: 'Снегопад',
-                    description: 'Падающий снег поверх страницы.'
+                    description: 'Снег в шапке и на фоне экрана входа и выбора департамента.'
                 }),
                 Object.freeze({
                     key: 'chromeDecor',
-                    label: 'Оформление заголовков таблиц и окон',
-                    description: 'Новогодняя шапка таблиц, вкладок и окон.'
+                    label: 'Оформление меню, таблиц и окон',
+                    description: 'Зимняя палитра меню, шапок таблиц, панелей фильтров и окон.'
                 }),
                 Object.freeze({
                     key: 'titleIcons',
                     label: 'Праздничные значки в заголовках',
-                    description: 'Ёлка, Дед Мороз, снеговик и снежинки.'
+                    description: 'Снежинка рядом с названием таблицы или окна.'
                 }),
                 Object.freeze({
                     key: 'titleButtons',
@@ -145,7 +145,7 @@
                 Object.freeze({
                     key: 'modalGlow',
                     label: 'Свечение модальных окон',
-                    description: 'Подсветка и рамка у модалок.'
+                    description: 'Мягкий световой акцент при открытии окна.'
                 }),
                 Object.freeze({
                     key: 'loginPage',

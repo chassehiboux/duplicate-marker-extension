@@ -53,34 +53,48 @@ button {
 button:hover { background: var(--accent); color: var(--paper); }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 
-body.ny-active.ny-feature-department-picker-enabled {
-  --paper: #eff5f8;
-  --ink: #203d4e;
-  --accent: #244b60;
+body.ny-active.ny-department-page {
+  --paper: #eef6f3;
+  --ink: var(--ny-ink);
+  --accent: var(--ny-evergreen);
   --button-paper: #fff;
   min-height: 100vh;
   box-sizing: border-box;
-  background:
-    radial-gradient(ellipse at 18% 0%, #456978 0, transparent 56%),
-    radial-gradient(ellipse at 100% 100%, #2e505c 0, transparent 60%),
-    #142a38;
 }
 
-body.ny-active.ny-feature-department-picker-enabled main {
+body.ny-active.ny-department-page main {
+  position: relative;
   box-sizing: border-box;
   padding: clamp(1rem, 4vw, 2rem);
-  background: linear-gradient(160deg, #fff 40%, var(--paper));
-  border: 1px solid #c5d6dd;
-  border-top: 3px solid #c8a772;
-  border-radius: 16px;
-  box-shadow: 0 16px 48px rgb(6 23 32 / 30%);
+  padding-block-end: 4.5rem;
+  background:
+    var(--ny-snowbank) center bottom / 100% 70px no-repeat,
+    linear-gradient(140deg, #f8fdff 25%, #d2e8f1 100%);
+  border: 2px solid #e8f9ff;
+  border-radius: 24px;
+  box-shadow: inset 0 0 22px #fff, 0 18px 48px rgb(1 28 39 / 38%);
 }
 
-body.ny-active.ny-feature-department-picker-enabled button {
-  border-color: #bdcfd9;
-  border-radius: 8px;
+body.ny-active.ny-department-page main:has(> .ny-garland-container) {
+  padding-block-start: calc(40px + clamp(1rem, 4vw, 1.5rem));
 }
 
-body.ny-active.ny-feature-department-picker-enabled button:hover {
-  border-color: var(--accent);
+body.ny-active.ny-department-page h1 {
+  color: #0c3b4c;
+  max-width: 12ch;
+  font-weight: 700;
+}
+
+body.ny-active.ny-department-page button {
+  background: var(--ny-button);
+  color: #113d4f;
+  border-color: #adcddd;
+  border-radius: 10px;
+  box-shadow: inset 0 1px #fff, 0 2px 3px rgb(22 79 101 / 17%);
+}
+
+body.ny-active.ny-department-page button:is(:hover, :focus-visible) {
+  background: var(--ny-button-active);
+  border-color: #34868a;
+  color: #093a46;
 }
