@@ -124,7 +124,13 @@
             parseExplicitDepartment(url) !== data.depid) {
             throw new Error('Не удалось определить контейнер департамента.');
         }
-        const tab = await chrome.tabs.create({ windowId: sender.tab.windowId, active: false, url: 'about:blank' });
+        const { windowId, groupId } = sender.tab;
+        const properties = { windowId, active: false, url: 'about:blank' };
+        if (groupId >= 0) {
+            const groupTabs = await chrome.tabs.query({ windowId, groupId }).catch(() => []);
+            if (groupTabs.length) properties.index = Math.max(...groupTabs.map(({ index }) => index)) + 1;
+        }
+        const tab = await chrome.tabs.create(properties);
         try {
             await openInTab(tab.id, url, data.depid);
             await chrome.tabs.update(tab.id, { active: true });
