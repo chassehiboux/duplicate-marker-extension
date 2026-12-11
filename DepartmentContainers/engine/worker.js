@@ -858,12 +858,12 @@
     return t4 + H;
   }
   function Yt(e6, t4, n4 = false) {
-    return `\u25B2` + Kt(t4);
+    const id = /^Пирамида \/ (\d+)$/.exec(e6)?.[1];
+    return (globalThis.DupDepartmentCatalog.departments[id]?.title ?? e6) + Kt(t4);
   }
   var Xt = /^\s*(?:⧉ ?)?/;
   function Zt(e6, t4) {
-    const n4 = tn(e6);
-    return n4 ? `\u25B2` + Kt(n4) : e6;
+    return e6;
   }
   function Qt(e6) {
     return false;

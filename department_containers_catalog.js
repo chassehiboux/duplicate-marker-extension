@@ -5,7 +5,8 @@
     'kgn.pyramid.vostok-electra.ru': 'green',
     'pyramid.vostok-electra.ru': 'blue',
     'yuric.pyramid.vostok-electra.ru': 'yellow',
-    '81.pyramid.vostok-electra.ru': 'red'
+    '81.pyramid.vostok-electra.ru': 'red',
+    'pyramid.nesko-nv.ru': 'purple'
   });
   const DEPARTMENT_CONTAINER_CONFIG = Object.freeze({
     '6': { title: 'Ноябрьск', host: 'pyramid.vostok-electra.ru', menuLabel: 'Филиал АО "ЕРИЦ ЯНАО" в г. Ноябрьск' },
@@ -68,6 +69,7 @@
     '88': { title: 'Объед. Восток', host: 'pyramid.vostok-electra.ru', menuLabel: 'Объединенный Восток Тюменский' },
     '89': { title: 'Объед. Курган', host: 'kgn.pyramid.vostok-electra.ru', menuLabel: 'Объединенный Курган' },
     '92': { title: 'ЗАСК', host: 'yuric.pyramid.vostok-electra.ru', menuLabel: 'ООО УК «ЗАСК»' },
+    '93': { title: 'НЭСКО', host: 'pyramid.nesko-nv.ru', menuLabel: 'НЭСКО' },
     '97': { title: 'Стандарт плюс', host: 'pyramid.vostok-electra.ru' }
   });
   globalThis.DupDepartmentCatalog = Object.freeze({
@@ -78,7 +80,7 @@
       '72', '68', '19', '11', '66', '59', '12', '67', '69', '94',
       '41', '83', '6', '36', '34', '32', '28', '29', '56', '27',
       '30', '31', '35', '37', '33', '38', '70', '92', '81', '89',
-      '88', '87', '86'
+      '88', '87', '86', '93'
     ])
   });
 })();

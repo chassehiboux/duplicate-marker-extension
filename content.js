@@ -655,7 +655,8 @@
   let departmentDropdownInteractionLockUntilMs = 0;
   let departmentContainerModeEnabled = true;
   let departmentContainersSupported = false;
-  let assignedDepartmentContainerId = '';
+  let originalDepartmentPageTitle;
+  let departmentGridTabTitle;
   let departmentContainerStatePending = false;
   const executionAnalysisPageId = createExecutionAnalysisPageId();
   let executionAnalysisState = createEmptyExecutionAnalysisState();
@@ -10707,35 +10708,19 @@
     return departmentContainersSupported;
   }
 
-  function getActiveDepartmentContainerTarget() {
-    const activeLink = document.querySelector(`${SLOWSEARCH_CITIES_LINK_SELECTOR}.active`);
-    if (activeLink instanceof HTMLAnchorElement) {
-      const target = getDepartmentContainerTarget(activeLink);
-      if (target) return target;
-    }
-
-    const currentUrl = new URL(window.location.href);
-    const host = normalizeDepartmentContainerHost(currentUrl.hostname);
-    const candidates = Object.entries(DEPARTMENT_CONTAINER_CONFIG)
-      .filter(([, config]) => normalizeDepartmentContainerHost(config.host) === host);
-    return candidates.length === 1
-      ? {
-          depid: candidates[0][0],
-          url: window.location.href,
-          title: candidates[0][1].title,
-          host,
-          color: getDepartmentContainerColor(host)
-        }
-      : null;
-  }
-
   function syncDepartmentContainerPageTitle() {
-    if (!departmentContainerModeEnabled || !departmentContainersSupported || !isPyramidExtensionPage()) return;
-    const title = DEPARTMENT_CONTAINER_CONFIG[assignedDepartmentContainerId]?.title ||
-      getActiveDepartmentContainerTarget()?.title;
-    if (title && document.title !== title) {
-      document.title = title;
+    if (document.title !== departmentGridTabTitle) originalDepartmentPageTitle = document.title;
+    let title = '';
+    if (departmentContainerModeEnabled && departmentContainersSupported) {
+      for (const caption of document.querySelectorAll('.ui-jqgrid-titlebar .ui-jqgrid-title')) {
+        if (!caption.getClientRects().length || getComputedStyle(caption).visibility !== 'visible') continue;
+        title = caption.textContent.replace(/\s+/g, ' ').trim();
+        if (title) break;
+      }
     }
+    departmentGridTabTitle = title || undefined;
+    const nextTitle = title || originalDepartmentPageTitle;
+    if (nextTitle !== document.title) document.title = nextTitle;
   }
 
   async function syncAssignedDepartmentContainer() {
@@ -10747,8 +10732,6 @@
       const response = await sendRuntimeMessage({ action: 'DEPARTMENT_CONTAINER_CHECK_TAB', current });
       document.documentElement.toggleAttribute('data-dup-department-container', response?.isolated === true);
       if (!response?.depid) return;
-      assignedDepartmentContainerId = response.depid;
-      syncDepartmentContainerPageTitle();
       if (!departmentContainerModeEnabled || !response.switchPending || !current) return;
       const targetLink = Array.from(document.querySelectorAll(SLOWSEARCH_CITIES_LINK_SELECTOR))
         .find((link) => getDepartmentLinkDepid(link) === response.depid);
@@ -10828,6 +10811,24 @@
     if (document.head) {
       const titleObserver = new MutationObserver(syncDepartmentContainerPageTitle);
       titleObserver.observe(document.head, { subtree: true, childList: true, characterData: true });
+    }
+    if (document.body) {
+      const titlebarSelector = '.ui-jqgrid-titlebar';
+      const gridObserver = new MutationObserver((changes) => {
+        if (!departmentContainerModeEnabled || !departmentContainersSupported) return;
+        const affectsTitlebar = changes.some(({ target, addedNodes, removedNodes, type }) => {
+          const element = target instanceof Element ? target : target.parentElement;
+          if (element?.closest(titlebarSelector)) return true;
+          if (type === 'attributes') return Boolean(element?.querySelector(titlebarSelector));
+          return [...addedNodes, ...removedNodes].some((node) =>
+            node instanceof Element && (node.matches(titlebarSelector) || node.querySelector(titlebarSelector)));
+        });
+        if (affectsTitlebar) syncDepartmentContainerPageTitle();
+      });
+      gridObserver.observe(document.body, {
+        subtree: true, childList: true, characterData: true, attributes: true,
+        attributeFilter: ['class', 'style', 'hidden']
+      });
     }
     chrome.storage.local.get([DEPARTMENT_CONTAINER_MODE_STORAGE_KEY], (settings) => {
       departmentContainerModeEnabled = settings[DEPARTMENT_CONTAINER_MODE_STORAGE_KEY] !== false;

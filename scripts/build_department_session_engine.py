@@ -87,11 +87,11 @@ PATCHES = {
             f"if(!{SCOPE}.accepts(e))throw new I(`URL is outside Pyramid department containers`)",
     },
     "chunks/core-tBpcFk9z.js": {
-        # A pyramid is the only visible glyph. The rest is the invisible restore marker.
+        # Keep the existing container name and invisible restore marker.
         "function Yt(e,t,n=!1){return Jt(n)+e+Kt(t)}":
-            "function Yt(e,t,n=!1){return `▲`+Kt(t)}",
+            r"function Yt(e,t,n=!1){const id=/^Пирамида \/ (\d+)$/.exec(e)?.[1];return (globalThis.DupDepartmentCatalog.departments[id]?.title??e)+Kt(t)}",
         "function Zt(e,t){return Jt(t)+e.replace(Xt,``)}":
-            "function Zt(e,t){const n=tn(e);return n?`▲`+Kt(n):e}",
+            "function Zt(e,t){return e}",
         r"if(!e||!/^https?:\/\//i.test(e))return null;let t=e.indexOf(`#`)":
             f"if(!{SCOPE}.accepts(e))return null;let t=e.indexOf(`#`)",
         "function Fn(e){if(e.length>2048":
