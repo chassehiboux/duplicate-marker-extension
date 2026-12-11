@@ -167,9 +167,7 @@
   const EPGU_REQUESTS_SUMMARY_MODAL_ID = 'dup-epgu-summary-modal';
   const EPGU_REQUESTS_RETRY_MODAL_ID = 'dup-epgu-retry-modal';
   const EPGU_REQUESTS_RETRY_EXCLUSIONS_STORAGE_KEY = 'dup_epgu_retry_excluded_claimants_v1';
-  const EPGU_REQUESTS_SUMMARY_REOPEN_STORAGE_KEY = 'dup_epgu_summary_reopen_once_v1';
   const EPGU_REGISTRY_CHECK_CACHE_STORAGE_KEY = 'dup_epgu_registry_check_cache_v1';
-  const EPGU_REQUESTS_SUMMARY_REOPEN_TTL_MS = 2 * 60 * 1000;
   const EPGU_REQUESTS_SUMMARY_DAYS_BACK = 7;
   const EPGU_REQUESTS_DATABASES = Object.freeze([
     { depid: '39', label: 'Курган', host: 'kgn.pyramid.vostok-electra.ru', registryOnlyClaimant: 'Восток' },
@@ -13817,15 +13815,8 @@
   }
 
   async function reloadEpguRequestsPageWithSummary() {
-    const activeDatabase = getActiveEpguDatabase();
-    if (activeDatabase) {
-      await setEpguSummaryReopenPending({
-        targetDepid: activeDatabase.depid,
-        targetHost: activeDatabase.host,
-        selectedDateKey: getEpguSummarySelectedDateKey(),
-        createdAt: Date.now()
-      });
-    }
+    const depid = getDepartmentLinkDepid(document.querySelector(`${SLOWSEARCH_CITIES_LINK_SELECTOR}.active`));
+    if (depid) await prepareEpguSummaryReopen(depid);
     window.location.reload();
   }
 
@@ -14220,29 +14211,10 @@
     return EPGU_REQUESTS_DATABASES.find((database) => database.host === currentHost) || null;
   }
 
-  function setEpguSummaryReopenPending(value) {
-    return new Promise((resolve) => {
-      try {
-        chrome.storage.local.set({ [EPGU_REQUESTS_SUMMARY_REOPEN_STORAGE_KEY]: value }, () => {
-          const runtimeError = chrome.runtime.lastError;
-          resolve(!runtimeError);
-        });
-      } catch (error) {
-        resolve(false);
-      }
-    });
-  }
-
-  function clearEpguSummaryReopenPending() {
-    return new Promise((resolve) => {
-      try {
-        chrome.storage.local.remove(EPGU_REQUESTS_SUMMARY_REOPEN_STORAGE_KEY, () => {
-          const runtimeError = chrome.runtime.lastError;
-          resolve(!runtimeError);
-        });
-      } catch (error) {
-        resolve(false);
-      }
+  function prepareEpguSummaryReopen(depid, url) {
+    return sendRuntimeMessage({
+      action: 'EPGU_SUMMARY_PREPARE_REOPEN',
+      data: { depid, url, selectedDateKey: getEpguSummarySelectedDateKey() }
     });
   }
 
@@ -14498,47 +14470,26 @@
       status.classList.remove('is-error');
     }
 
-    const markerSaved = await setEpguSummaryReopenPending({
-      targetDepid: database.depid,
-      targetHost,
-      selectedDateKey: getEpguSummarySelectedDateKey(),
-      createdAt: Date.now()
-    });
-    if (!markerSaved) {
-      modal.dataset.databaseSwitching = 'false';
-      renderEpguDatabaseSwitcher(modal);
-      renderEpguRegistryCheckControls(modal);
-      if (status instanceof HTMLElement) {
-        status.textContent = 'Не удалось подготовить автоматическое открытие сводки после перехода.';
-        status.hidden = false;
-        status.classList.add('is-error');
-      }
-      return false;
-    }
-
     try {
-      const navigationStarted = await navigateToDepartmentByHotkey(targetLink);
-      if (!navigationStarted) throw new Error('NAVIGATION_NOT_STARTED');
-
-      window.setTimeout(() => {
-        if (!modal.isConnected || modal.dataset.databaseSwitching !== 'true') return;
+      const destination = new URL(targetUrl);
+      destination.pathname = destination.pathname.replace(/^(\/login\/department\/\d+)(?:\/.*)?$/i, '$1/ovzid/epgurequests');
+      const response = await prepareEpguSummaryReopen(database.depid, destination.href);
+      if (!response?.success) throw new Error(response?.error || 'Не удалось подготовить открытие сводки.');
+      if (response.navigateInPlace) {
+        window.location.assign(destination.href);
+      } else {
         modal.dataset.databaseSwitching = 'false';
         renderEpguDatabaseSwitcher(modal);
         renderEpguRegistryCheckControls(modal);
-        if (status instanceof HTMLElement) {
-          status.textContent = `База «${database.label}» открыта в отдельной вкладке.`;
-          status.hidden = false;
-          status.classList.remove('is-error');
-        }
-      }, 2500);
+        if (status instanceof HTMLElement) status.textContent = `База «${database.label}» открыта в отдельной вкладке.`;
+      }
       return true;
     } catch (error) {
-      await clearEpguSummaryReopenPending();
       modal.dataset.databaseSwitching = 'false';
       renderEpguDatabaseSwitcher(modal);
       renderEpguRegistryCheckControls(modal);
       if (status instanceof HTMLElement) {
-        status.textContent = `Не удалось перейти в базу «${database.label}».`;
+        status.textContent = `Не удалось перейти в базу «${database.label}». ${error.message}`;
         status.hidden = false;
         status.classList.add('is-error');
       }
@@ -14550,50 +14501,22 @@
     if (epguSummaryReopenCheckStarted || !isEpguRequestsPage()) return;
     epguSummaryReopenCheckStarted = true;
 
-    void chromeStorageGet([EPGU_REQUESTS_SUMMARY_REOPEN_STORAGE_KEY]).then((stored) => {
-      const pending = stored && stored[EPGU_REQUESTS_SUMMARY_REOPEN_STORAGE_KEY];
-      const targetDepid = String(pending && pending.targetDepid || '').trim();
-      const targetHost = normalizeDepartmentContainerHost(pending && pending.targetHost);
-      const selectedDateKey = normalizeEpguSummarySelectedDateKey(pending && pending.selectedDateKey);
-      const createdAt = Number(pending && pending.createdAt || 0);
-      const expiresAt = createdAt + EPGU_REQUESTS_SUMMARY_REOPEN_TTL_MS;
-      if (!getEpguDatabaseConfig(targetDepid) || !targetHost || !createdAt || Date.now() > expiresAt) {
-        if (pending) void clearEpguSummaryReopenPending();
-        return;
-      }
-
-      const attemptOpen = () => {
-        if (!isEpguRequestsPage() || Date.now() > expiresAt) {
-          void clearEpguSummaryReopenPending();
-          return;
-        }
-
-        const currentHost = normalizeDepartmentContainerHost(window.location.hostname);
-        const summaryButton = ensureEpguSummaryButton();
+    void sendRuntimeMessage({ action: 'EPGU_SUMMARY_READ_REOPEN' }).then((response) => {
+      const pending = response?.pending;
+      if (!pending) return;
+      const attemptOpen = async () => {
+        if (!isEpguRequestsPage() || Date.now() >= pending.expiresAt) return;
+        const depid = getDepartmentLinkDepid(document.querySelector(`${SLOWSEARCH_CITIES_LINK_SELECTOR}.active`));
         const grid = document.querySelector('#list');
-        const loading = document.getElementById('load_list');
-        const gridIsLoading = loading instanceof HTMLElement &&
-          window.getComputedStyle(loading).display !== 'none' &&
-          window.getComputedStyle(loading).visibility !== 'hidden';
-
-        if (
-          currentHost === targetHost &&
-          summaryButton instanceof HTMLElement &&
-          grid instanceof HTMLElement &&
-          !gridIsLoading
-        ) {
-          void clearEpguSummaryReopenPending().then(() => {
-            if (isEpguRequestsPage() && normalizeDepartmentContainerHost(window.location.hostname) === targetHost) {
-              openEpguSummaryModal({ selectedDateKey });
-            }
-          });
+        if (depid === pending.depid && grid instanceof HTMLElement &&
+            !isEpguRequestsGridLoading() && ensureEpguSummaryButton() instanceof HTMLElement) {
+          const response = await sendRuntimeMessage({ action: 'EPGU_SUMMARY_READ_REOPEN', data: { depid } });
+          if (response?.pending) openEpguSummaryModal({ selectedDateKey: response.pending.selectedDateKey });
           return;
         }
-
         window.setTimeout(attemptOpen, 250);
       };
-
-      attemptOpen();
+      void attemptOpen();
     });
   }
 

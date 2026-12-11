@@ -37,7 +37,7 @@ function registryWorker({ firefox = false, enabled = true, loggedOut = '' } = {}
     },
     DupDepartmentChromium: firefox ? undefined : {
       usesDepartmentContainers: async (id, url) => id === registrySource.id && url === registrySource.url && enabled,
-      createDepartmentWorkerTab: create
+      createDepartmentTab: create
     },
     isDepartmentContainerSupported: () => firefox,
     chromeStorageGetAsync: async () => ({ setting_department_containers: enabled }),
@@ -61,7 +61,7 @@ function registryWorker({ firefox = false, enabled = true, loggedOut = '' } = {}
     removeTabAsync: async id => calls.push(['close', id]),
     updateTabAsync: async (id, props) => calls.push(['activate', id, props.active])
   });
-  vm.runInContext(section(background, 'async function usesEpguDepartmentContainers(', 'function executeScriptInTabAsync('), context);
+  vm.runInContext(section(background, 'async function usesDepartmentTaskContainers(', 'function executeScriptInTabAsync('), context);
   return { context, calls };
 }
 
@@ -132,13 +132,79 @@ test('Chromium assigns the target container before the first site navigation', a
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../department_containers_chromium.js'), 'utf8'), chromium);
   const url = registryDepartments[1].switchUrl;
-  await assert.rejects(() => chromium.DupDepartmentChromium.createDepartmentWorkerTab({ url, active: false }, '11'));
+  await assert.rejects(() => chromium.DupDepartmentChromium.createDepartmentTab({ url, active: false }, '11'));
   assert.deepEqual(calls, []);
-  await chromium.DupDepartmentChromium.createDepartmentWorkerTab({ url, active: false }, '12');
+  await chromium.DupDepartmentChromium.createDepartmentTab({ url, active: false }, '12');
   assert.deepEqual(calls, [
     ['create', 'about:blank'], 'Пирамида / 12', 'allow', ['assign', 8, 'target'],
     ['prepare', url], ['navigate', 8, url]
   ]);
+  calls.length = 0;
+  await chromium.DupDepartmentChromium.createDepartmentTab({ url, active: true }, '12',
+    async id => calls.push(['set destination state', id]));
+  assert.deepEqual(calls, [
+    ['create', 'about:blank'], ['set destination state', 8],
+    'Пирамида / 12', 'allow', ['assign', 8, 'target'], ['prepare', url],
+    ['navigate', 8, url], ['navigate', 8, undefined]
+  ]);
+});
+
+function epguReopenContext(enabled) {
+  const pending = new Map();
+  const sender = (id, host) => ({ tab: { id }, frameId: 0, url: `https://${host}/ovzid/epgurequests` });
+  const context = vm.createContext({
+    URL,
+    DupDepartmentCatalog: { departments: { 12: { host: registryHost } } },
+    usesDepartmentTaskContainers: async () => enabled,
+    createDepartmentTaskTab: async (source, url, depid, beforeNavigate) => {
+      await beforeNavigate(9);
+      assert.equal(pending.get('epguSummaryReopen:9').depid, '12');
+      return { id: 9 };
+    },
+    idCardCheckTabSessionStorage: async (operation, arg) => {
+      if (operation === 'get') return { [arg]: pending.get(arg) };
+      if (operation === 'remove') pending.delete(arg);
+      if (operation === 'set') Object.entries(arg).forEach(([key, value]) => pending.set(key, value));
+    }
+  });
+  vm.runInContext(section(background, 'const epguSummaryReopenKey', 'async function waitForEpguDepartmentWorker('), context);
+  return { context, sender, pending };
+}
+
+test('only the destination tab at the expected host and department consumes a summary request', async () => {
+  const { context, sender } = epguReopenContext(true);
+  const from = sender(1, 'kgn.pyramid.vostok-electra.ru');
+  const target = sender(9, registryHost);
+  const result = await context.prepareEpguSummaryReopen(from, {
+    url: registryDepartments[1].switchUrl, depid: '12', selectedDateKey: '03-11-2026'
+  });
+  assert.equal(result.tabId, 9);
+  assert.equal(await context.readEpguSummaryReopen(sender(8, registryHost), '12'), null);
+  assert.equal(await context.readEpguSummaryReopen(sender(9, 'kgn.pyramid.vostok-electra.ru'), '12'), null);
+  assert.equal(await context.readEpguSummaryReopen(target, '11'), null);
+  assert.equal((await context.readEpguSummaryReopen(target)).depid, '12');
+  const claims = await Promise.all([context.readEpguSummaryReopen(target, '12'), context.readEpguSummaryReopen(target, '12')]);
+  assert.equal(claims[0].selectedDateKey, '03-11-2026');
+  assert.equal(claims[1], null);
+});
+
+test('reload and shared-session navigation reserve the source tab and retain the actual department', async () => {
+  const { context, sender, pending } = epguReopenContext(false);
+  const from = sender(2, 'kgn.pyramid.vostok-electra.ru');
+  const result = await context.prepareEpguSummaryReopen(from, {
+    url: registryDepartments[1].switchUrl, depid: '12', selectedDateKey: '03-11-2026'
+  });
+  assert.equal(result.tabId, 2);
+  assert.equal(result.navigateInPlace, true);
+  const target = sender(2, registryHost);
+  assert.ok(await context.readEpguSummaryReopen(target, '12'));
+  await context.prepareEpguSummaryReopen(target, { depid: '11', selectedDateKey: '03-11-2026' });
+  assert.equal(await context.readEpguSummaryReopen(target, '12'), null);
+  assert.equal((await context.readEpguSummaryReopen(target, '11')).depid, '11');
+  await context.prepareEpguSummaryReopen(target, { depid: '11', selectedDateKey: '03-11-2026' });
+  pending.get('epguSummaryReopen:2').expiresAt = Date.now() - 1;
+  assert.equal(await context.readEpguSummaryReopen(target, '11'), null);
+  assert.equal(pending.size, 0);
 });
 
 test('conducts only the registry found by ID and waits for its own confirmation frame', async () => {

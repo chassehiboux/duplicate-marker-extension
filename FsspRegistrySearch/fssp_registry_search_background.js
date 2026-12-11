@@ -56,16 +56,20 @@
             });
         });
     }
+    function isSearchSite(url) {
+        return /^https?:$/.test(url.protocol) && (url.hostname === 'pyrtest.vostok-electra.ru' ||
+            /(^|\.)(pyramid\.vostok-electra\.ru|pyramid-vostok\.electra\.ru|pyramid\.nesko-nv\.ru)$/i.test(url.hostname));
+    }
     chrome.runtime.onMessage.addListener((message, sender, respond) => {
         if (!['FSSP_SEARCH_SESSION_GET', 'FSSP_SEARCH_SESSION_SET', 'FSSP_SEARCH_SESSION_CLEAR',
             'FSSP_SEARCH_SESSION_BEGIN', 'FSSP_SEARCH_SESSION_PART', 'FSSP_SEARCH_SESSION_COMMIT',
-            'FSSP_SEARCH_SESSION_READ_PART'].includes(message?.action)) return false;
+            'FSSP_SEARCH_SESSION_READ_PART', 'FSSP_SEARCH_SESSION_MOVE',
+            'FSSP_SEARCH_SESSION_OPEN_RESULT'].includes(message?.action)) return false;
         const tabId = sender.tab?.id;
         let allowed = false;
         try {
             const url = new URL(sender.url || sender.tab?.url);
-            allowed = /^https?:$/.test(url.protocol) && (url.hostname === 'pyrtest.vostok-electra.ru' ||
-                /(^|\.)(pyramid\.vostok-electra\.ru|pyramid-vostok\.electra\.ru|pyramid\.nesko-nv\.ru)$/i.test(url.hostname));
+            allowed = isSearchSite(url);
         } catch (_) { /* Reject messages outside the extension's site scope. */ }
         if (!Number.isInteger(tabId) || !allowed) {
             respond({ success: false, error: 'Не удалось определить вкладку поиска.' });
@@ -73,6 +77,37 @@
         }
         const key = PREFIX + tabId;
         const operation = operations.catch(() => {}).then(async () => {
+            if (message.action === 'FSSP_SEARCH_SESSION_MOVE' || message.action === 'FSSP_SEARCH_SESSION_OPEN_RESULT') {
+                const move = message.action === 'FSSP_SEARCH_SESSION_MOVE';
+                const source = new URL(sender.url || sender.tab.url);
+                const target = new URL(message.url);
+                const depid = String(message.depid || '');
+                const path = target.pathname.match(/^\/login\/department\/(\d+)\/ovzid\/fsspreestr(?:\/(\d+))?\/?$/i);
+                if (sender.frameId !== 0 || !/^\/ovzid\/fsspreestr(?:\/\d+)?\/?$/i.test(source.pathname) ||
+                    !isSearchSite(target) || target.username || target.password ||
+                    (source.hostname === 'pyrtest.vostok-electra.ru' && target.origin !== source.origin) ||
+                    path?.[1] !== depid || (move ? path[2] : !path[2])) {
+                    throw new Error('Некорректный переход к реестрам департамента.');
+                }
+                if (!await usesDepartmentTaskContainers(sender.tab, target.href)) {
+                    if (move || !message.openInNewTab) return { success: true, moved: false };
+                    const tab = await createTabAsync({
+                        url: target.href, active: true, openerTabId: tabId, windowId: sender.tab.windowId,
+                        ...(sender.tab.cookieStoreId ? { cookieStoreId: sender.tab.cookieStoreId } : {})
+                    });
+                    if (!Number.isInteger(tab?.id)) throw new Error('Не удалось открыть реестр.');
+                    return { success: true, moved: true };
+                }
+                const snapshot = move ? (await call('get', key))?.[key] : null;
+                if (move && (!snapshot || Date.now() - snapshot.updatedAt > TTL)) {
+                    throw new Error('Не удалось найти сохранённые результаты поиска.');
+                }
+                await createDepartmentTaskTab(sender.tab, target.href, depid, async (id) => {
+                    if (move) await call('set', { [PREFIX + id]: snapshot });
+                });
+                if (move) await call('remove', key).catch(error => console.warn('[FSSP search cleanup]', error));
+                return { success: true, moved: true };
+            }
             if (message.action === 'FSSP_SEARCH_SESSION_CLEAR') {
                 await call('remove', key);
                 await call('remove', PENDING + tabId);

@@ -1105,39 +1105,103 @@ function saveEpguRegistryDay({ host, dateKey, retainedDates, result, dailyVolume
     return save;
 }
 
-async function usesEpguDepartmentContainers(sourceTab) {
+async function usesDepartmentTaskContainers(sourceTab, url = sourceTab.url) {
     const chromium = globalThis.DupDepartmentChromium;
-    if (chromium) return chromium.usesDepartmentContainers(sourceTab.id, sourceTab.url || '');
-    if (!isDepartmentContainerSupported() || !sourceTab.url) return false;
-    const host = new URL(sourceTab.url).hostname;
+    if (chromium) return chromium.usesDepartmentContainers(sourceTab.id, url || '');
+    if (!isDepartmentContainerSupported() || !url) return false;
+    const host = new URL(url).hostname;
     if (!globalThis.DupDepartmentCatalog.colors[host]) return false;
     if (sourceTab.cookieStoreId?.startsWith('firefox-container-')) return true;
     const settings = await chromeStorageGetAsync('setting_department_containers');
     return settings.setting_department_containers !== false;
 }
 
-async function createEpguRegistryWorkerTab(sourceTab, url, depid) {
-    const properties = { url, active: false };
+async function createDepartmentTaskTab(sourceTab, url, depid, beforeNavigate) {
+    const properties = { url, active: Boolean(beforeNavigate) };
     if (Number.isInteger(sourceTab.windowId)) properties.windowId = sourceTab.windowId;
-    if (depid) {
-        const chromium = globalThis.DupDepartmentChromium;
-        if (chromium) return chromium.createDepartmentWorkerTab(properties, depid);
-        const targetUrl = new URL(url);
-        const { departments, colors } = globalThis.DupDepartmentCatalog;
-        const department = departments[depid];
-        if (department?.host !== targetUrl.hostname ||
-            targetUrl.pathname.match(/^\/login\/department\/(\d+)(?:\/|$)/i)?.[1] !== depid) {
-            throw new Error('Адрес служебной вкладки не соответствует контейнеру департамента.');
-        }
-        const identity = await ensureDepartmentContainer({
-            depid, title: department.title, color: colors[department.host], icon: DEPARTMENT_CONTAINER_ICON
-        });
-        properties.cookieStoreId = identity.cookieStoreId;
-    } else {
-        properties.openerTabId = sourceTab.id;
-        if (sourceTab.cookieStoreId) properties.cookieStoreId = sourceTab.cookieStoreId;
+    const chromium = globalThis.DupDepartmentChromium;
+    if (chromium) return chromium.createDepartmentTab(properties, depid, beforeNavigate);
+    const targetUrl = new URL(url);
+    const { departments, colors } = globalThis.DupDepartmentCatalog;
+    const department = departments[depid];
+    if (department?.host !== targetUrl.hostname ||
+        targetUrl.pathname.match(/^\/login\/department\/(\d+)(?:\/|$)/i)?.[1] !== depid) {
+        throw new Error('Адрес вкладки не соответствует контейнеру департамента.');
     }
+    const identity = await ensureDepartmentContainer({
+        depid, title: department.title, color: colors[department.host], icon: DEPARTMENT_CONTAINER_ICON
+    });
+    properties.cookieStoreId = identity.cookieStoreId;
+    if (!beforeNavigate) return createTabAsync(properties);
+    const tab = await createTabAsync({ ...properties, url: 'about:blank', active: false });
+    if (!Number.isInteger(tab?.id)) throw new Error('Не удалось открыть вкладку департамента.');
+    try {
+        await beforeNavigate(tab.id);
+        await updateTabAsync(tab.id, { url });
+    } catch (error) {
+        await removeTabAsync(tab.id).catch(() => {});
+        throw error;
+    }
+    await updateTabAsync(tab.id, { active: true }).catch(() => {});
+    return tab;
+}
+
+async function createEpguRegistryWorkerTab(sourceTab, url, depid) {
+    if (depid) return createDepartmentTaskTab(sourceTab, url, depid);
+    const properties = { url, active: false, openerTabId: sourceTab.id };
+    if (Number.isInteger(sourceTab.windowId)) properties.windowId = sourceTab.windowId;
+    if (sourceTab.cookieStoreId) properties.cookieStoreId = sourceTab.cookieStoreId;
     return createTabAsync(properties);
+}
+
+const epguSummaryReopenKey = (tabId) => `epguSummaryReopen:${tabId}`;
+const epguSummaryReopenTtl = 15 * 60 * 1000;
+const epguSummaryPath = /^\/ovzid\/epgurequests\/?$/i;
+let epguSummaryReopenReads = Promise.resolve();
+
+async function prepareEpguSummaryReopen(sender, data) {
+    const source = new URL(sender.url);
+    const target = data?.url ? new URL(data.url) : source;
+    const depid = String(data?.depid || '');
+    const selectedDateKey = String(data?.selectedDateKey || '');
+    const department = globalThis.DupDepartmentCatalog.departments[depid];
+    const targetPath = data?.url
+        ? target.pathname.match(/^\/login\/department\/(\d+)(\/.*)$/i)
+        : [null, depid, source.pathname];
+    if (sender.frameId !== 0 || !Number.isInteger(sender.tab?.id) || !epguSummaryPath.test(source.pathname) ||
+        !/^\d{2}-\d{2}-\d{4}$/.test(selectedDateKey) || (data?.url ? department?.host !== target.hostname : !/^\d+$/.test(depid)) ||
+        target.protocol !== 'https:' || target.username || target.password ||
+        targetPath?.[1] !== depid || !epguSummaryPath.test(targetPath[2])) {
+        throw new Error('Не удалось определить вкладку и департамент для открытия сводки.');
+    }
+
+    const pending = { depid, host: target.host, selectedDateKey, expiresAt: Date.now() + epguSummaryReopenTtl };
+    const save = (tabId) => idCardCheckTabSessionStorage('set', { [epguSummaryReopenKey(tabId)]: pending });
+    if (data.url && await usesDepartmentTaskContainers(sender.tab, target.href)) {
+        const tab = await createDepartmentTaskTab(sender.tab, target.href, depid, save);
+        return { success: true, tabId: tab.id };
+    }
+    await save(sender.tab.id);
+    return { success: true, tabId: sender.tab.id, navigateInPlace: true };
+}
+
+function readEpguSummaryReopen(sender, depid) {
+    const operation = epguSummaryReopenReads.then(async () => {
+        const source = new URL(sender.url);
+        if (sender.frameId !== 0 || !Number.isInteger(sender.tab?.id) || !epguSummaryPath.test(source.pathname)) return null;
+        const key = epguSummaryReopenKey(sender.tab.id);
+        const pending = (await idCardCheckTabSessionStorage('get', key))?.[key];
+        if (!pending) return null;
+        if (Date.now() >= pending.expiresAt) {
+            await idCardCheckTabSessionStorage('remove', key);
+            return null;
+        }
+        if (source.host !== pending.host || (depid && depid !== pending.depid)) return null;
+        if (depid) await idCardCheckTabSessionStorage('remove', key);
+        return pending;
+    });
+    epguSummaryReopenReads = operation.catch(() => {});
+    return operation;
 }
 
 async function waitForEpguDepartmentWorker(tabId, depid, label) {
@@ -1150,7 +1214,7 @@ async function runEpguRegistryScan(sourceTab, scanRequest) {
     const sourceTabId = sourceTab && Number.isInteger(sourceTab.id) ? sourceTab.id : null;
     if (!Number.isInteger(sourceTabId)) throw new Error('NO_SOURCE_TAB');
 
-    const isolated = await usesEpguDepartmentContainers(sourceTab);
+    const isolated = await usesDepartmentTaskContainers(sourceTab);
     let workerTabId = null;
     let restoreCompleted = false;
     let scanError = null;
@@ -1302,7 +1366,7 @@ async function runEpguRegistryConduct(sourceTab, conductRequest) {
     const sourceTabId = sourceTab && Number.isInteger(sourceTab.id) ? sourceTab.id : null;
     if (!Number.isInteger(sourceTabId)) throw new Error('NO_SOURCE_TAB');
 
-    const isolated = await usesEpguDepartmentContainers(sourceTab);
+    const isolated = await usesDepartmentTaskContainers(sourceTab);
     let workerTabId = null;
     let restoreCompleted = false;
     let conductError = null;
@@ -3913,6 +3977,15 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             return true;
         }
 
+        case 'EPGU_SUMMARY_PREPARE_REOPEN':
+        case 'EPGU_SUMMARY_READ_REOPEN': {
+            const operation = request.action === 'EPGU_SUMMARY_PREPARE_REOPEN'
+                ? prepareEpguSummaryReopen(sender, request.data)
+                : readEpguSummaryReopen(sender, request.data?.depid).then(pending => ({ success: true, pending }));
+            operation.then(sendResponse, error => sendResponse({ success: false, error: error.message }));
+            return true;
+        }
+
         case 'EPGU_REGISTRY_SAVE_DAY': {
             saveEpguRegistryDay(request.data)
                 .then((cache) => sendResponse({ success: true, cache }))
@@ -4354,6 +4427,7 @@ let pendingEdocids = {};
 // Очищаем временное хранилище при закрытии вкладки.
 chrome.tabs.onRemoved.addListener((tabId) => {
   idCardCheckTabSessionStorage('remove', `${ID_CARD_CHECK_TAB_SESSION_PREFIX}${tabId}`).catch(() => {});
+  idCardCheckTabSessionStorage('remove', epguSummaryReopenKey(tabId)).catch(() => {});
   const sourceWorkerPool = getReestrDzWssWorkerPool(tabId, false);
   reestrDzWssWorkerTabs.delete(tabId);
   reestrDzWssSourceCleanupPromises.delete(tabId);

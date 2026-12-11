@@ -217,7 +217,14 @@
         setNotice(modal, `Сохраняю результаты. Перехожу: ${department.label} (${run.departmentIndex + 1}/${run.departments.length})…`);
         await saveRun(run, 'navigating');
         if (activeRun !== run || run.controller.signal.aborted) return;
-        window.location.assign(url);
+        const response = await sessionRequest('MOVE', { url, depid: department.depid });
+        if (!response.moved) {
+            window.location.assign(url);
+            return;
+        }
+        run.status = 'transferred';
+        showIdleControls(modal, run);
+        setNotice(modal, `Поиск продолжится во вкладке департамента «${department.label}». Если потребуется, войдите в «Пирамиду» в этой вкладке.`);
     }
 
     async function continueDepartmentSearch(run, modal) {
@@ -292,7 +299,12 @@
             activeRun = run;
             renderSearchResults(modal, debtors);
             const expected = state.departments[state.departmentIndex];
-            if (state.status === 'navigating' && currentDepartment()?.key !== expected?.key) throw new Error(`Переключение не подтверждено. Ожидается ${expected?.label || 'выбранный департамент'} (depid ${expected?.depid || '—'}). Результаты сохранены.`);
+            if (state.status === 'navigating' && currentDepartment()?.key !== expected?.key) {
+                await waitFor(() => currentDepartment()?.key === expected?.key, 5000).catch(() => {
+                    throw new Error(`Переключение не подтверждено. Ожидается ${expected?.label || 'выбранный департамент'} (depid ${expected?.depid || '—'}). Результаты сохранены.`);
+                });
+                if (activeRun !== run) return;
+            }
             if (state.status === 'failed' || state.status === 'paused') {
                 showIdleControls(modal, run);
                 setProgress(modal, 0, 1, 'Поиск остановлен', `Проверено ${run.completed} · найдено ${countMatches(debtors)}`);
@@ -1402,6 +1414,11 @@
         return url.toString();
     }
 
+    async function openRegistryResult(department, path, params, openInNewTab = false) {
+        const url = departmentSwitchUrl(department, path, params);
+        return (await sessionRequest('OPEN_RESULT', { url, depid: department.depid, openInNewTab })).moved;
+    }
+
     function routeLinkedRegistry() {
         if (!isListPage()) return false;
         const params = new URLSearchParams(window.location.search);
@@ -1415,9 +1432,17 @@
             params.delete('dup_fssp_open');
             params.delete('dup_fssp_base');
             const path = `${LIST_PATH}/${registryId}`;
-            const url = department.active ? new URL(`${path}?${params}`, window.location.origin).toString()
-                : departmentSwitchUrl(department, path, params);
-            window.location.replace(url);
+            if (department.active) {
+                window.location.replace(new URL(`${path}?${params}`, window.location.origin).toString());
+            } else {
+                void openRegistryResult(department, path, params).then((opened) => {
+                    if (!opened) window.location.replace(departmentSwitchUrl(department, path, params));
+                    else {
+                        clearMatchQueryParams();
+                        initialize();
+                    }
+                }).catch(error => window.alert(error.message));
+            }
         } catch (error) { window.alert(error.message); }
         return true;
     }
@@ -1533,6 +1558,17 @@
                 link.href = buildMatchUrl(registryId, match);
                 link.target = '_blank';
                 link.rel = 'noopener noreferrer';
+                if (match.department?.depid) link.addEventListener('click', (event) => {
+                    if (event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return;
+                    const department = collectDepartments().find(item => item.key === match.department.key);
+                    if (!department) return;
+                    event.preventDefault();
+                    const params = new URL(link.href).searchParams;
+                    params.delete('dup_fssp_open');
+                    params.delete('dup_fssp_base');
+                    void openRegistryResult(department, `${LIST_PATH}/${registryId}`, params, true)
+                        .catch(error => setNotice(modal, error.message, 'error'));
+                });
                 link.textContent = `${registryId} · ${match.registryTypeName || 'Тип не указан'}${match.department ? ` · ${baseLabel(match.baseOrigin)} · ${matchDepartments(match)}` : ''}`;
                 link.title = `Тип реестра: ${match.registryTypeName || 'не указан'}\nОткрыть реестр ${registryId} и показать найденного должника`;
                 registryCell.appendChild(link);
@@ -2174,7 +2210,9 @@
             try {
                 const department = collectDepartments().find((d) => d.depid === expectedDepid && d.origin === window.location.origin);
                 if (!department) throw new Error('Нет доступа к департаменту найденной записи.');
-                window.location.assign(departmentSwitchUrl(department, window.location.pathname, params));
+                if (!await openRegistryResult(department, window.location.pathname, params)) {
+                    window.location.assign(departmentSwitchUrl(department, window.location.pathname, params));
+                } else clearMatchQueryParams();
             } catch (error) {
                 window.alert(error.message);
             }

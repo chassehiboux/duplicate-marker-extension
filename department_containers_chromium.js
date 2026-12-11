@@ -174,19 +174,21 @@
         return Boolean(await engine.getTabContainer(sourceTabId)) || await isEnabled();
     }
 
-    async function createDepartmentWorkerTab(properties, depid) {
+    async function createDepartmentTab(properties, depid, beforeNavigate) {
         const url = parseTarget(properties.url);
         if (!url || departments[depid]?.host !== url.hostname || parseExplicitDepartment(url) !== depid) {
             throw new Error('Адрес служебной вкладки не соответствует контейнеру департамента.');
         }
-        const tab = await chrome.tabs.create({ ...properties, url: 'about:blank' });
+        const tab = await chrome.tabs.create({ ...properties, active: false, url: 'about:blank' });
         try {
-            await openInTab(tab.id, url, depid, true);
-            return tab;
+            if (beforeNavigate) await beforeNavigate(tab.id);
+            await openInTab(tab.id, url, depid, !properties.active);
         } catch (error) {
             await chrome.tabs.remove(tab.id).catch(() => {});
             throw error;
         }
+        if (properties.active) await chrome.tabs.update(tab.id, { active: true }).catch(() => {});
+        return tab;
     }
 
     async function handleEntry(request, sender) {
@@ -258,6 +260,6 @@
     chrome.runtime.onInstalled.addListener(refreshEntryRule);
     globalThis.DupDepartmentChromium = Object.freeze({
         openFromPage, createInternalTab, updateInternalTab, restoreTabAllowances,
-        usesDepartmentContainers, createDepartmentWorkerTab
+        usesDepartmentContainers, createDepartmentTab
     });
 })();

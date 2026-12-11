@@ -14,13 +14,52 @@ function broker(options = {}) {
             remove(key, cb) { delete stored[key]; cb(); }
         } }
     };
-    vm.runInNewContext(fs.readFileSync(`${__dirname}/fssp_registry_search_background.js`, 'utf8'), { chrome, URL, TextEncoder, Date,
+    vm.runInNewContext(fs.readFileSync(`${__dirname}/fssp_registry_search_background.js`, 'utf8'), {
+        chrome, URL, TextEncoder, Date, console,
+        usesDepartmentTaskContainers: options.usesContainers || (async () => false),
+        createDepartmentTaskTab: options.createDepartmentTab,
         indexedDB: options.indexedDB, crypto: require('node:crypto').webcrypto });
     const sendMessage = (message, tabId = 1, url = 'https://kgn.pyramid.vostok-electra.ru/ovzid/fsspreestr') =>
-        new Promise(resolve => listener(message, { url, tab: { id: tabId, url } }, resolve));
+        new Promise(resolve => listener(message, { url, frameId: 0, tab: { id: tabId, url } }, resolve));
     return { stored, chrome, sendMessage, removed: id => removed(id), send: (action, tabId, state, url) => sendMessage({ action, state }, tabId, url) };
 }
 const state = () => ({ version: 1, status: 'navigating', departments: [{ depid: '39' }], debtors: [] });
+
+const route = { action: 'FSSP_SEARCH_SESSION_MOVE', depid: '40',
+    url: 'https://kgn.pyramid.vostok-electra.ru/login/department/40/ovzid/fsspreestr' };
+
+test('hands the checkpoint to the destination tab before navigation and releases the source', async () => {
+    const b = broker({
+        usesContainers: async () => true,
+        createDepartmentTab: async (source, url, depid, beforeNavigate) => {
+            assert.equal(source.id, 1);
+            assert.equal(url, route.url);
+            assert.equal(depid, '40');
+            await beforeNavigate(3);
+            assert.equal(b.stored['fsspRegistrySearchTab:3'].status, 'navigating');
+            assert.ok(b.stored['fsspRegistrySearchTab:1']);
+        }
+    });
+    await b.send('FSSP_SEARCH_SESSION_SET', 1, state());
+    assert.equal((await b.sendMessage(route)).moved, true);
+    assert.equal((await b.send('FSSP_SEARCH_SESSION_GET', 1)).state, null);
+    assert.equal((await b.send('FSSP_SEARCH_SESSION_GET', 2)).state, null);
+    assert.equal((await b.send('FSSP_SEARCH_SESSION_GET', 3)).state.status, 'navigating');
+});
+
+test('failed opening and shared sessions retain the checkpoint in the source tab', async () => {
+    const b = broker({
+        usesContainers: async () => true,
+        createDepartmentTab: async () => { throw new Error('Вкладка не открылась'); }
+    });
+    await b.send('FSSP_SEARCH_SESSION_SET', 1, state());
+    assert.equal((await b.sendMessage(route)).success, false);
+    assert.ok((await b.send('FSSP_SEARCH_SESSION_GET', 1)).state);
+    const shared = broker({ stored: b.stored });
+    assert.equal((await shared.sendMessage(route)).moved, false);
+    assert.ok((await shared.send('FSSP_SEARCH_SESSION_GET', 1)).state);
+    assert.equal((await shared.sendMessage({ ...route, url: route.url.replace('kgn.pyramid.vostok-electra.ru', 'example.test') })).success, false);
+});
 
 test('session survives switching database but is isolated by tab', async () => {
     const b = broker();
@@ -64,9 +103,13 @@ test('untrusted sites, malformed snapshots and unavailable session storage fail 
 // Optional integration dependency lives outside the shipped extension.
 // FSSP_TEST_IDB_MODULE must point to fake-indexeddb's package directory.
 const idbModule = process.env.FSSP_TEST_IDB_MODULE;
-test('large checkpoint round-trips above 64 MiB using bounded messages and survives worker restart', { skip: !idbModule }, async () => {
+test('checkpoint above 64 MiB moves between tabs and survives worker restart without retransmitting chunks', { skip: !idbModule }, async () => {
     const indexedDB = new (require(idbModule).IDBFactory)();
-    let b = broker({ indexedDB });
+    let b = broker({
+        indexedDB, usesContainers: async () => true,
+        createDepartmentTab: async (source, url, depid, beforeNavigate) => beforeNavigate(3)
+    });
+    let tabId = 1;
     let maximumMessage = 0;
     const source = fs.readFileSync(`${__dirname}/fssp_registry_search.js`, 'utf8');
     const context = vm.createContext({ URL, Blob, TextEncoder, setTimeout,
@@ -74,7 +117,7 @@ test('large checkpoint round-trips above 64 MiB using bounded messages and survi
         document: { readyState: 'loading', addEventListener() {} },
         chrome: { runtime: { sendMessage(message, callback) {
             maximumMessage = Math.max(maximumMessage, Buffer.byteLength(JSON.stringify(message)));
-            b.sendMessage(message).then(callback);
+            b.sendMessage(message, tabId).then(callback);
         } } }
     });
     vm.runInContext(source.replace('    function initialize() {', `
@@ -90,6 +133,12 @@ test('large checkpoint round-trips above 64 MiB using bounded messages and survi
     await context.api.saveRun(run, 'navigating');
     assert.ok(maximumMessage < 2 * 1024 * 1024);
     assert.ok(Buffer.byteLength(JSON.stringify(b.stored)) < 1024);
+    const snapshotId = b.stored['fsspRegistrySearchTab:1'].id;
+    assert.equal((await b.sendMessage(route)).moved, true);
+    assert.equal(b.stored['fsspRegistrySearchTab:3'].id, snapshotId);
+    b.removed(1);
+    assert.equal((await b.send('FSSP_SEARCH_SESSION_GET', 3)).state.id, snapshotId);
+    tabId = 3;
     b = broker({ indexedDB, stored: b.stored });
     const restored = await context.api.loadSavedRun();
     assert.equal(restored.status, 'navigating');
