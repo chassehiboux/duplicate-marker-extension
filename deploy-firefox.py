@@ -125,6 +125,7 @@ DIR_FILES = {
 }
 
 FIREFOX_BACKGROUND_IMPORTS = [
+    'department_containers_catalog.js',
     'extension_update_background.js',
     'SupabaseSync/supabase_sync.js',
     'Check_INN_DeathDate/inn_death_background.js',

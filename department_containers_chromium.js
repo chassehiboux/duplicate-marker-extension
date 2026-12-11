@@ -99,11 +99,11 @@
         return 'Пирамида / ' + depid;
     }
 
-    async function openInTab(tabId, url, depid) {
+    async function openInTab(tabId, url, depid, internal = false) {
         const key = tabKey(tabId);
         const container = await engine.ensureContainer(containerName(depid));
         try {
-            await chrome.storage.session.set({ [key]: { depid, host: url.hostname, switchPending: true } });
+            await chrome.storage.session.set({ [key]: { depid, host: url.hostname, switchPending: !internal, internal } });
             await updateTabAllowance(tabId, url.hostname);
             await engine.assignTab(tabId, container.id);
             await engine.prepareNavigation(url.href);
@@ -163,6 +163,26 @@
         const tab = await chrome.tabs.create({ ...properties, url: 'about:blank' });
         try {
             return await updateInternalTab(tab.id, { url: properties.url }, properties.openerTabId);
+        } catch (error) {
+            await chrome.tabs.remove(tab.id).catch(() => {});
+            throw error;
+        }
+    }
+
+    async function usesDepartmentContainers(sourceTabId, sourceUrl) {
+        if (!parseTarget(sourceUrl)) return false;
+        return Boolean(await engine.getTabContainer(sourceTabId)) || await isEnabled();
+    }
+
+    async function createDepartmentWorkerTab(properties, depid) {
+        const url = parseTarget(properties.url);
+        if (!url || departments[depid]?.host !== url.hostname || parseExplicitDepartment(url) !== depid) {
+            throw new Error('Адрес служебной вкладки не соответствует контейнеру департамента.');
+        }
+        const tab = await chrome.tabs.create({ ...properties, url: 'about:blank' });
+        try {
+            await openInTab(tab.id, url, depid, true);
+            return tab;
         } catch (error) {
             await chrome.tabs.remove(tab.id).catch(() => {});
             throw error;
@@ -237,6 +257,7 @@
     chrome.runtime.onStartup.addListener(refreshEntryRule);
     chrome.runtime.onInstalled.addListener(refreshEntryRule);
     globalThis.DupDepartmentChromium = Object.freeze({
-        openFromPage, createInternalTab, updateInternalTab, restoreTabAllowances
+        openFromPage, createInternalTab, updateInternalTab, restoreTabAllowances,
+        usesDepartmentContainers, createDepartmentWorkerTab
     });
 })();

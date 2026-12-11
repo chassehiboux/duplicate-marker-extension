@@ -300,7 +300,15 @@ async function queryAllContextualIdentities() {
     }
 }
 
-async function ensureDepartmentContainer(target) {
+let departmentContainerQueue = Promise.resolve();
+
+function ensureDepartmentContainer(target) {
+    const operation = departmentContainerQueue.then(() => resolveDepartmentContainer(target));
+    departmentContainerQueue = operation.catch(() => {});
+    return operation;
+}
+
+async function resolveDepartmentContainer(target) {
     if (!isDepartmentContainerSupported()) {
         throw new Error('CONTEXTUAL_IDENTITIES_UNSUPPORTED');
     }
@@ -1097,22 +1105,52 @@ function saveEpguRegistryDay({ host, dateKey, retainedDates, result, dailyVolume
     return save;
 }
 
+async function usesEpguDepartmentContainers(sourceTab) {
+    const chromium = globalThis.DupDepartmentChromium;
+    if (chromium) return chromium.usesDepartmentContainers(sourceTab.id, sourceTab.url || '');
+    if (!isDepartmentContainerSupported() || !sourceTab.url) return false;
+    const host = new URL(sourceTab.url).hostname;
+    if (!globalThis.DupDepartmentCatalog.colors[host]) return false;
+    if (sourceTab.cookieStoreId?.startsWith('firefox-container-')) return true;
+    const settings = await chromeStorageGetAsync('setting_department_containers');
+    return settings.setting_department_containers !== false;
+}
+
+async function createEpguRegistryWorkerTab(sourceTab, url, depid) {
+    const properties = { url, active: false };
+    if (Number.isInteger(sourceTab.windowId)) properties.windowId = sourceTab.windowId;
+    if (depid) {
+        const chromium = globalThis.DupDepartmentChromium;
+        if (chromium) return chromium.createDepartmentWorkerTab(properties, depid);
+        const targetUrl = new URL(url);
+        const { departments, colors } = globalThis.DupDepartmentCatalog;
+        const department = departments[depid];
+        if (department?.host !== targetUrl.hostname ||
+            targetUrl.pathname.match(/^\/login\/department\/(\d+)(?:\/|$)/i)?.[1] !== depid) {
+            throw new Error('Адрес служебной вкладки не соответствует контейнеру департамента.');
+        }
+        const identity = await ensureDepartmentContainer({
+            depid, title: department.title, color: colors[department.host], icon: DEPARTMENT_CONTAINER_ICON
+        });
+        properties.cookieStoreId = identity.cookieStoreId;
+    } else {
+        properties.openerTabId = sourceTab.id;
+        if (sourceTab.cookieStoreId) properties.cookieStoreId = sourceTab.cookieStoreId;
+    }
+    return createTabAsync(properties);
+}
+
+async function waitForEpguDepartmentWorker(tabId, depid, label) {
+    const tab = await waitForTabCompleteAsync(tabId, 30000);
+    if (tab?.status === 'complete' && await verifyEpguRegistryDepartmentInTab(tabId, depid)) return;
+    throw new Error(`Откройте департамент «${label}» через меню «Пирамиды», войдите в его контейнер и повторите операцию.`);
+}
+
 async function runEpguRegistryScan(sourceTab, scanRequest) {
     const sourceTabId = sourceTab && Number.isInteger(sourceTab.id) ? sourceTab.id : null;
-    const sourceWindowId = sourceTab && Number.isInteger(sourceTab.windowId) ? sourceTab.windowId : null;
-    const sourceCookieStoreId = sourceTab && typeof sourceTab.cookieStoreId === 'string'
-        ? sourceTab.cookieStoreId.trim()
-        : '';
     if (!Number.isInteger(sourceTabId)) throw new Error('NO_SOURCE_TAB');
 
-    const createProperties = {
-        url: scanRequest.departments[0].switchUrl,
-        active: false,
-        openerTabId: sourceTabId
-    };
-    if (Number.isInteger(sourceWindowId)) createProperties.windowId = sourceWindowId;
-    if (sourceCookieStoreId) createProperties.cookieStoreId = sourceCookieStoreId;
-
+    const isolated = await usesEpguDepartmentContainers(sourceTab);
     let workerTabId = null;
     let restoreCompleted = false;
     let scanError = null;
@@ -1121,17 +1159,11 @@ async function runEpguRegistryScan(sourceTab, scanRequest) {
     const detailCache = new Map();
 
     try {
-        let workerTab = null;
-        try {
-            workerTab = await createTabAsync(createProperties);
-        } catch (error) {
-            if (!createProperties.cookieStoreId) throw error;
-            const fallbackProperties = { ...createProperties };
-            delete fallbackProperties.cookieStoreId;
-            workerTab = await createTabAsync(fallbackProperties);
+        if (!isolated) {
+            const worker = await createEpguRegistryWorkerTab(sourceTab, scanRequest.departments[0].switchUrl);
+            workerTabId = worker?.id;
+            if (!Number.isInteger(workerTabId)) throw new Error('NO_WORKER_TAB');
         }
-        workerTabId = workerTab && Number.isInteger(workerTab.id) ? workerTab.id : null;
-        if (!Number.isInteger(workerTabId)) throw new Error('NO_WORKER_TAB');
 
         for (let index = 0; index < scanRequest.departments.length; index += 1) {
             const department = scanRequest.departments[index];
@@ -1146,7 +1178,17 @@ async function runEpguRegistryScan(sourceTab, scanRequest) {
 
             let departmentRows = null;
             try {
-                await navigateEpguRegistryWorkerTab(workerTabId, department.switchUrl, department.depid);
+                if (isolated) {
+                    const target = new URL(department.switchUrl);
+                    target.pathname = target.pathname.replace(/^(\/login\/department\/\d+)(?:\/.*)?$/i, '$1/ovzid/fsspreestr');
+                    target.hash = '';
+                    const worker = await createEpguRegistryWorkerTab(sourceTab, target.href, department.depid);
+                    workerTabId = worker?.id;
+                    if (!Number.isInteger(workerTabId)) throw new Error('NO_WORKER_TAB');
+                    await waitForEpguDepartmentWorker(workerTabId, department.depid, department.label);
+                } else {
+                    await navigateEpguRegistryWorkerTab(workerTabId, department.switchUrl, department.depid);
+                }
                 let lastFetchError = null;
                 for (let attempt = 1; attempt <= 2; attempt += 1) {
                     try {
@@ -1171,6 +1213,15 @@ async function runEpguRegistryScan(sourceTab, scanRequest) {
                 throw new Error(
                     `Не удалось проверить департамент «${department.label}»: ${error && error.message ? error.message : error}`
                 );
+            } finally {
+                if (isolated && Number.isInteger(workerTabId)) {
+                    try {
+                        await removeTabAsync(workerTabId);
+                    } catch {
+                        cleanupWarning = 'Не удалось закрыть служебную вкладку.';
+                    }
+                    workerTabId = null;
+                }
             }
             departmentRows.forEach((row) => {
                 collectedRows.push({
@@ -1249,39 +1300,26 @@ async function runEpguRegistryScan(sourceTab, scanRequest) {
 
 async function runEpguRegistryConduct(sourceTab, conductRequest) {
     const sourceTabId = sourceTab && Number.isInteger(sourceTab.id) ? sourceTab.id : null;
-    const sourceWindowId = sourceTab && Number.isInteger(sourceTab.windowId) ? sourceTab.windowId : null;
-    const sourceCookieStoreId = sourceTab && typeof sourceTab.cookieStoreId === 'string'
-        ? sourceTab.cookieStoreId.trim()
-        : '';
     if (!Number.isInteger(sourceTabId)) throw new Error('NO_SOURCE_TAB');
 
-    const createProperties = {
-        url: conductRequest.targetUrl,
-        active: false,
-        openerTabId: sourceTabId
-    };
-    if (Number.isInteger(sourceWindowId)) createProperties.windowId = sourceWindowId;
-    if (sourceCookieStoreId) createProperties.cookieStoreId = sourceCookieStoreId;
-
+    const isolated = await usesEpguDepartmentContainers(sourceTab);
     let workerTabId = null;
     let restoreCompleted = false;
     let conductError = null;
     let conductResult = null;
 
     try {
-        let workerTab = null;
-        try {
-            workerTab = await createTabAsync(createProperties);
-        } catch (error) {
-            if (!createProperties.cookieStoreId) throw error;
-            const fallbackProperties = { ...createProperties };
-            delete fallbackProperties.cookieStoreId;
-            workerTab = await createTabAsync(fallbackProperties);
-        }
+        const workerTab = await createEpguRegistryWorkerTab(
+            sourceTab, conductRequest.targetUrl, isolated ? conductRequest.targetDepid : undefined
+        );
         workerTabId = workerTab && Number.isInteger(workerTab.id) ? workerTab.id : null;
         if (!Number.isInteger(workerTabId)) throw new Error('Не удалось открыть служебную вкладку.');
 
-        await navigateEpguRegistryWorkerTab(workerTabId, conductRequest.targetUrl, conductRequest.targetDepid);
+        if (isolated) {
+            await waitForEpguDepartmentWorker(workerTabId, conductRequest.targetDepid, conductRequest.targetDepartment);
+        } else {
+            await navigateEpguRegistryWorkerTab(workerTabId, conductRequest.targetUrl, conductRequest.targetDepid);
+        }
         conductResult = await conductEpguRegistryInTab(workerTabId, conductRequest);
         const checkedRows = await collectEpguRegistryRowsInTab(workerTabId, conductRequest);
         const checkedRegistry = checkedRows.find((row) => row.registryId === conductRequest.registryId);
@@ -1295,7 +1333,9 @@ async function runEpguRegistryConduct(sourceTab, conductRequest) {
     } finally {
         if (Number.isInteger(workerTabId)) {
             try {
-                await navigateEpguRegistryWorkerTab(workerTabId, conductRequest.restoreUrl, conductRequest.restoreDepid);
+                if (!isolated) {
+                    await navigateEpguRegistryWorkerTab(workerTabId, conductRequest.restoreUrl, conductRequest.restoreDepid);
+                }
                 restoreCompleted = true;
             } catch (error) {
                 if (!conductError) {

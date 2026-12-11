@@ -7,6 +7,140 @@ const background = fs.readFileSync(path.join(__dirname, '../background.js'), 'ut
 const content = fs.readFileSync(path.join(__dirname, '../content.js'), 'utf8');
 function section(text, start, end) { return text.slice(text.indexOf(start), text.indexOf(end, text.indexOf(start))); }
 
+const registryHost = 'pyramid.vostok-electra.ru';
+const registrySource = { id: 1, windowId: 2, url: `https://${registryHost}/ovzid/epgurequests` };
+const registryDepartments = ['11', '12'].map(depid => ({
+  depid, label: `Департамент ${depid}`,
+  switchUrl: `https://${registryHost}/login/department/${depid}/ovzid/epgurequests`
+}));
+const registryScan = {
+  baseHost: registryHost, checkDate: '03.11.2026', departments: registryDepartments,
+  restoreDepid: '11', restoreUrl: registryDepartments[0].switchUrl
+};
+
+function registryWorker({ firefox = false, enabled = true, loggedOut = '' } = {}) {
+  const calls = [];
+  const tabs = new Map();
+  const create = async (properties, depid) => {
+    if (depid) assert.equal(new URL(properties.url).pathname, `/login/department/${depid}/ovzid/fsspreestr`);
+    const id = tabs.size + 10;
+    tabs.set(id, depid);
+    calls.push(['create', id, depid, properties.active]);
+    return { id };
+  };
+  const context = vm.createContext({
+    URL,
+    DEPARTMENT_CONTAINER_ICON: 'briefcase',
+    DupDepartmentCatalog: {
+      colors: { [registryHost]: 'blue' },
+      departments: { 11: { host: registryHost, title: 'Тюмень' }, 12: { host: registryHost, title: 'Ялуторовск' } }
+    },
+    DupDepartmentChromium: firefox ? undefined : {
+      usesDepartmentContainers: async (id, url) => id === registrySource.id && url === registrySource.url && enabled,
+      createDepartmentWorkerTab: create
+    },
+    isDepartmentContainerSupported: () => firefox,
+    chromeStorageGetAsync: async () => ({ setting_department_containers: enabled }),
+    ensureDepartmentContainer: async ({ depid }) => ({ cookieStoreId: `firefox-container-${depid}` }),
+    createTabAsync: properties => create(properties, properties.cookieStoreId?.split('-').at(-1)),
+    sendTabMessageAsync: async () => {},
+    waitForTabCompleteAsync: async () => ({ status: 'complete' }),
+    verifyEpguRegistryDepartmentInTab: async (id, depid) => tabs.get(id) === depid && depid !== loggedOut,
+    navigateEpguRegistryWorkerTab: async (id, url, depid) => {
+      tabs.set(id, depid);
+      calls.push(['navigate', id, depid, url]);
+    },
+    collectEpguRegistryRowsInTab: async id => {
+      calls.push(['collect', id, tabs.get(id)]);
+      return [{ registryId: '23', statusName: 'Проведен' }];
+    },
+    conductEpguRegistryInTab: async id => {
+      calls.push(['conduct', id, tabs.get(id)]);
+      return { registryId: '23' };
+    },
+    removeTabAsync: async id => calls.push(['close', id]),
+    updateTabAsync: async (id, props) => calls.push(['activate', id, props.active])
+  });
+  vm.runInContext(section(background, 'async function usesEpguDepartmentContainers(', 'function executeScriptInTabAsync('), context);
+  return { context, calls };
+}
+
+for (const firefox of [false, true]) {
+  test(`scans separate ${firefox ? 'Firefox' : 'Chromium'} department sessions`, async () => {
+    const { context, calls } = registryWorker({ firefox });
+    const result = await context.runEpguRegistryScan(registrySource, registryScan);
+    assert.deepEqual(Array.from(result.rows, row => row.depid), ['11', '12']);
+    assert.deepEqual(calls, [
+      ['create', 10, '11', false], ['collect', 10, '11'], ['close', 10],
+      ['create', 11, '12', false], ['collect', 11, '12'], ['close', 11],
+      ['activate', 1, true]
+    ]);
+  });
+}
+
+test('rejects a partial scan when a department session requires login', async () => {
+  const { context, calls } = registryWorker({ loggedOut: '12' });
+  await assert.rejects(() => context.runEpguRegistryScan(registrySource, registryScan), /Департамент 12.*войдите/);
+  assert.deepEqual(calls.slice(-3), [['create', 11, '12', false], ['close', 11], ['activate', 1, true]]);
+});
+
+test('conducts and reads the result in the target container without switching back', async () => {
+  const { context, calls } = registryWorker();
+  const result = await context.runEpguRegistryConduct(registrySource, {
+    ...registryScan, targetUrl: registryDepartments[1].switchUrl.replace('epgurequests', 'fsspreestr'),
+    targetDepid: '12', targetDepartment: registryDepartments[1].label, registryId: '23'
+  });
+  assert.equal(result.statusName, 'Проведен');
+  assert.deepEqual(calls, [
+    ['create', 10, '12', false], ['conduct', 10, '12'], ['collect', 10, '12'],
+    ['close', 10], ['activate', 1, true]
+  ]);
+});
+
+test('restores the original department after scanning a shared session', async () => {
+  const { context, calls } = registryWorker({ enabled: false });
+  await context.runEpguRegistryScan(registrySource, registryScan);
+  assert.deepEqual(calls.filter(([kind]) => kind === 'navigate').map(([, id, depid]) => [id, depid]),
+    [[10, '11'], [10, '12'], [10, '11']]);
+});
+
+test('Chromium assigns the target container before the first site navigation', async () => {
+  const calls = [];
+  const listener = { addListener() {} };
+  const chromium = vm.createContext({
+    URL,
+    DupDepartmentCatalog: {
+      departments: { 12: { host: registryHost } },
+      visibleOrder: ['12']
+    },
+    DupDepartmentEngineScope: { hosts: [registryHost], accepts: url => new URL(url).hostname === registryHost },
+    DupDepartmentSessionEngine: {
+      ensureContainer: async name => { calls.push(name); return { id: 'target' }; },
+      assignTab: async (id, container) => calls.push(['assign', id, container]),
+      prepareNavigation: async url => calls.push(['prepare', url])
+    },
+    chrome: {
+      runtime: { getURL: path => `chrome-extension://test/${path}`, onMessage: listener, onStartup: listener, onInstalled: listener },
+      storage: { onChanged: listener, session: { set: async () => {} } },
+      declarativeNetRequest: { getSessionRules: async () => [], updateSessionRules: async () => calls.push('allow') },
+      tabs: {
+        onRemoved: listener,
+        create: async props => { calls.push(['create', props.url]); return { id: 8 }; },
+        update: async (id, props) => calls.push(['navigate', id, props.url])
+      }
+    }
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../department_containers_chromium.js'), 'utf8'), chromium);
+  const url = registryDepartments[1].switchUrl;
+  await assert.rejects(() => chromium.DupDepartmentChromium.createDepartmentWorkerTab({ url, active: false }, '11'));
+  assert.deepEqual(calls, []);
+  await chromium.DupDepartmentChromium.createDepartmentWorkerTab({ url, active: false }, '12');
+  assert.deepEqual(calls, [
+    ['create', 'about:blank'], 'Пирамида / 12', 'allow', ['assign', 8, 'target'],
+    ['prepare', url], ['navigate', 8, url]
+  ]);
+});
+
 test('conducts only the registry found by ID and waits for its own confirmation frame', async () => {
   class Element {
     getClientRects() { return [1]; }
@@ -190,11 +324,12 @@ test('accepts empty registries', async () => {
 const context = vm.createContext({ EPGU_REQUESTS_COLOR_RED: 'red', EPGU_REQUESTS_COLOR_YELLOW: 'yellow', EPGU_REQUESTS_COLOR_GREEN: 'green',
   normalizeEpguRegistryStatusKey: value => String(value).toLowerCase() });
 vm.runInContext(section(content, '  function resolveEpguRegistrySummaryMeta(', '  function formatEpguRegistryCount(') +
+  section(content, '  function isPositiveEpguRegistryStatusName(', '  function hasEpguRegistryRowCount(') +
   section(content, '  function getEpguRegistryDepartmentsForRecheck(', '  function mergeEpguRegistryScanRows('), context);
 test('red wins over unknown, yellow for unknown alone, green for clean registries', () => {
   const resolve = rows => context.resolveEpguRegistrySummaryMeta(rows, true);
-  assert.equal(resolve([{ hasUnknown: true }]).color, 'yellow');
-  assert.equal(resolve([{ hasUnknown: true, hasCaseSearch: true }]).color, 'red');
+  assert.equal(resolve([{ statusNames: ['Проведен'], hasUnknown: true }]).color, 'yellow');
+  assert.equal(resolve([{ statusNames: ['Проведен'], hasUnknown: true, hasCaseSearch: true }]).color, 'red');
   assert.equal(resolve([{ statusNames: ['Проведен'] }]).color, 'green');
 });
 test('always rechecks previously positive departments', () => {
