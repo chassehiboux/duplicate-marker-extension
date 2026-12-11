@@ -30,9 +30,7 @@
             titleIcons: 'ny-feature-title-icons-enabled',
             titleButtons: 'ny-feature-title-buttons-enabled',
             tabs: 'ny-feature-tabs-enabled',
-            modalGlow: 'ny-feature-modal-glow-enabled',
-            loginPage: 'ny-feature-login-page-enabled',
-            departmentPicker: 'ny-feature-department-picker-enabled'
+            modalGlow: 'ny-feature-modal-glow-enabled'
         })
     });
 
@@ -110,7 +108,7 @@
                 Object.freeze({
                     key: 'pageGarland',
                     label: 'Гирлянда вверху страницы',
-                    description: 'Мерцающие огни над меню, формой входа и выбором департамента.'
+                    description: 'Большая гирлянда над основной страницей.'
                 }),
                 Object.freeze({
                     key: 'modalGarland',
@@ -120,17 +118,17 @@
                 Object.freeze({
                     key: 'snowfall',
                     label: 'Снегопад',
-                    description: 'Снег в шапке и на фоне экрана входа и выбора департамента.'
+                    description: 'Падающий снег поверх страницы.'
                 }),
                 Object.freeze({
                     key: 'chromeDecor',
-                    label: 'Оформление меню, таблиц и окон',
-                    description: 'Зимняя палитра меню, шапок таблиц, панелей фильтров и окон.'
+                    label: 'Оформление заголовков таблиц и окон',
+                    description: 'Новогодняя шапка таблиц, вкладок и окон.'
                 }),
                 Object.freeze({
                     key: 'titleIcons',
                     label: 'Праздничные значки в заголовках',
-                    description: 'Снежинка рядом с названием таблицы или окна.'
+                    description: 'Ёлка, Дед Мороз, снеговик и снежинки.'
                 }),
                 Object.freeze({
                     key: 'titleButtons',
@@ -145,17 +143,7 @@
                 Object.freeze({
                     key: 'modalGlow',
                     label: 'Свечение модальных окон',
-                    description: 'Мягкий световой акцент при открытии окна.'
-                }),
-                Object.freeze({
-                    key: 'loginPage',
-                    label: 'Страница единого входа',
-                    description: 'Зимний фон, панель с логотипом и кнопка «Войти».'
-                }),
-                Object.freeze({
-                    key: 'departmentPicker',
-                    label: 'Выбор департамента',
-                    description: 'Зимний фон и оформление кнопок выбора департамента.'
+                    description: 'Подсветка и рамка у модалок.'
                 })
             ])
         })
@@ -191,9 +179,7 @@
                 titleIcons: newYearFeatures.titleIconsEnabled !== false,
                 titleButtons: newYearFeatures.titleButtonsEnabled !== false,
                 tabs: newYearFeatures.tabsEnabled !== false,
-                modalGlow: newYearFeatures.modalGlowEnabled !== false,
-                loginPage: newYearFeatures.loginPageEnabled !== false,
-                departmentPicker: newYearFeatures.departmentPickerEnabled !== false
+                modalGlow: newYearFeatures.modalGlowEnabled !== false
             }
         };
     }
