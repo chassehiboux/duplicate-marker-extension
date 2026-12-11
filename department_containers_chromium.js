@@ -264,6 +264,75 @@
     });
     chrome.runtime.onStartup.addListener(refreshEntryRule);
     chrome.runtime.onInstalled.addListener(refreshEntryRule);
+
+    const retryPrefix = 'departmentNetworkRetry:';
+    const transientErrors = new Set([
+        'net::ERR_TIMED_OUT', 'net::ERR_CONNECTION_TIMED_OUT', 'net::ERR_CONNECTION_RESET',
+        'net::ERR_CONNECTION_CLOSED', 'net::ERR_CONNECTION_REFUSED', 'net::ERR_INTERNET_DISCONNECTED',
+        'net::ERR_NETWORK_CHANGED'
+    ]);
+    const retryOperations = new Map();
+    function runRetryOperation(tabId, operation) {
+        const next = (retryOperations.get(tabId) || Promise.resolve()).then(operation).catch(() => {});
+        retryOperations.set(tabId, next);
+        void next.then(() => {
+            if (retryOperations.get(tabId) === next) retryOperations.delete(tabId);
+        });
+    }
+
+    async function clearRetry(tabId) {
+        const key = retryPrefix + tabId;
+        await chrome.alarms.clear(key);
+        await chrome.storage.session.remove(key);
+    }
+
+    const mainRequests = { urls: scope.matches, types: ['main_frame'] };
+    chrome.webRequest.onErrorOccurred.addListener((details) => {
+        const { tabId, method, url, error } = details;
+        if (tabId < 0 || method !== 'GET' || !transientErrors.has(error) || !parseTarget(url)) return;
+        runRetryOperation(tabId, async () => {
+            const key = retryPrefix + tabId;
+            const stateKey = tabKey(tabId);
+            const record = (await chrome.storage.session.get(stateKey))[stateKey];
+            if (record?.internal || (record && record.host !== new URL(url).hostname) || !await isEnabled()) return;
+            const containerId = await engine.getTabContainer(tabId);
+            if (!containerId) return;
+            await chrome.storage.session.set({ [key]: { url, containerId } });
+            await chrome.alarms.create(key, { delayInMinutes: 0.5 });
+        });
+    }, mainRequests);
+
+    chrome.webRequest.onBeforeRequest.addListener(({ tabId }) => {
+        if (tabId >= 0) runRetryOperation(tabId, () => clearRetry(tabId));
+    }, mainRequests);
+    chrome.tabs.onRemoved.addListener((tabId) => runRetryOperation(tabId, () => clearRetry(tabId)));
+
+    chrome.alarms.onAlarm.addListener(({ name }) => {
+        if (!name.startsWith(retryPrefix)) return;
+        const tabId = Number(name.slice(retryPrefix.length));
+        if (!Number.isInteger(tabId) || tabId < 0) return;
+        runRetryOperation(tabId, async () => {
+            const retry = (await chrome.storage.session.get(name))[name];
+            if (!retry) return;
+            await chrome.storage.session.remove(name);
+            const target = parseTarget(retry.url);
+            if (!target || !await isEnabled() || await engine.getTabContainer(tabId) !== retry.containerId) return;
+            const canReload = async () => {
+                const tab = await chrome.tabs.get(tabId);
+                const current = tab.url && parseTarget(tab.url);
+                if (!current || tab.pendingUrl || tab.status === 'loading') return false;
+                current.hash = '';
+                target.hash = '';
+                return current.href === target.href;
+            };
+            if (!await canReload()) return;
+            await Promise.all([updateTabAllowance(tabId, target.hostname), engine.prepareNavigation(target.href)]);
+            if (await canReload() && await engine.getTabContainer(tabId) === retry.containerId) {
+                await chrome.tabs.reload(tabId);
+            }
+        });
+    });
+
     globalThis.DupDepartmentChromium = Object.freeze({
         openFromPage, createInternalTab, updateInternalTab, restoreTabAllowances,
         usesDepartmentContainers, createDepartmentTab

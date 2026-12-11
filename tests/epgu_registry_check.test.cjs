@@ -139,6 +139,8 @@ test('Chromium assigns the target container before the first site navigation', a
     },
     chrome: {
       runtime: { getURL: path => `chrome-extension://test/${path}`, onMessage: listener, onStartup: listener, onInstalled: listener },
+      alarms: { onAlarm: listener },
+      webRequest: { onErrorOccurred: listener, onBeforeRequest: listener },
       storage: { onChanged: listener, session: { set: async () => {} } },
       declarativeNetRequest: { getSessionRules: async () => [], updateSessionRules: async () => calls.push('allow') },
       tabs: {
@@ -165,6 +167,73 @@ test('Chromium assigns the target container before the first site navigation', a
     'Пирамида / 12', ['assign', 8, 'target'], ['prepare', url], 'allow',
     ['navigate', 8, url], ['navigate', 8, undefined]
   ]);
+});
+
+test('a container tab retries a timed-out GET once per failure and stops on a new navigation', async () => {
+  const url = `https://${registryHost}/ovzid/status/all`;
+  const stored = {};
+  const alarms = new Map();
+  const handlers = {};
+  const event = name => ({ addListener(fn) { (handlers[name] ||= []).push(fn); } });
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  const fire = async (name, data) => {
+    handlers[name].forEach(handler => handler(data));
+    await flush();
+  };
+  let tab = { url, status: 'complete' }, reloaded = 0;
+  const chrome = {
+    runtime: { getURL: name => `chrome-extension://test/${name}`, onMessage: event('message'),
+      onStartup: event('startup'), onInstalled: event('installed') },
+    storage: {
+      local: { get: async () => ({}) }, onChanged: event('changed'), session: {
+        get: async key => ({ [key]: stored[key] }),
+        set: async items => Object.assign(stored, items),
+        remove: async key => { delete stored[key]; }
+      }
+    },
+    alarms: { onAlarm: event('alarm'), create: async (name, value) => alarms.set(name, value),
+      clear: async name => alarms.delete(name) },
+    webRequest: { onErrorOccurred: event('error'), onBeforeRequest: event('before') },
+    declarativeNetRequest: { getSessionRules: async () => [], updateSessionRules: async () => {} },
+    tabs: { onRemoved: event('removed'), get: async () => tab, reload: async () => { reloaded++; } }
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../department_containers_chromium.js'), 'utf8'), {
+    chrome, URL,
+    DupDepartmentCatalog: { departments: {}, visibleOrder: [] },
+    DupDepartmentEngineScope: { hosts: [registryHost], matches: [`https://${registryHost}/*`],
+      accepts: value => new URL(value).hostname === registryHost },
+    DupDepartmentSessionEngine: { getTabContainer: async id => id === 8 ? 'target' : null,
+      prepareNavigation: async () => {} }
+  });
+  const failure = { tabId: 8, method: 'GET', url, error: 'net::ERR_TIMED_OUT' };
+  const name = 'departmentNetworkRetry:8';
+  await fire('error', { ...failure, method: 'POST' });
+  await fire('error', { ...failure, error: 'net::ERR_CERT_DATE_INVALID' });
+  await fire('error', { ...failure, tabId: 7 });
+  stored['departmentContainerTab:8'] = { internal: true, host: registryHost };
+  await fire('error', failure);
+  assert.equal(alarms.size, 0);
+  delete stored['departmentContainerTab:8'];
+  await fire('error', failure);
+  assert.equal(alarms.get(name).delayInMinutes, 0.5);
+  alarms.delete(name);
+  await fire('alarm', { name });
+  assert.equal(reloaded, 1);
+  assert.equal(stored[name], undefined);
+  await fire('error', failure);
+  await fire('before', { tabId: 8 });
+  assert.equal(alarms.size, 0);
+  await fire('alarm', { name });
+  assert.equal(reloaded, 1);
+  await fire('error', failure);
+  tab = { ...tab, url: `https://${registryHost}/other` };
+  alarms.delete(name);
+  await fire('alarm', { name });
+  assert.equal(reloaded, 1);
+  await fire('error', failure);
+  await fire('removed', 8);
+  assert.equal(alarms.size, 0);
+  assert.equal(stored[name], undefined);
 });
 
 function epguReopenContext(enabled) {
