@@ -53,10 +53,6 @@ DIR_FILES = {
         'service_info.js',
         'status_lookup_background.js',
     ],
-    'ChatGPT': [
-        'chat_manager.css',
-        'chat_manager.js',
-    ],
     'DateFields': [
         'month_end.js',
     ],

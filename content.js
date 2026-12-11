@@ -525,18 +525,6 @@
       `
     },
     {
-      key: 'chatgptChatTools',
-      storageKey: 'dup_ui_show_chatgpt_chat_tools',
-      label: 'Управление чатами ChatGPT',
-      description: 'Быстрые кнопки архива/удаления и окно массового управления чатами.',
-      hideClass: 'dup-ui-hide-chatgpt-chat-tools',
-      hideCss: `
-        html.dup-ui-hide-chatgpt-chat-tools .dup-chatgpt-extension-ui {
-          display: none !important;
-        }
-      `
-    },
-    {
       key: 'monthEndButtons',
       label: 'Конец месяца в полях дат',
       description: 'Кнопки рядом с полями окончания периода. Видимость можно менять до перезагрузки страницы.',
@@ -10994,7 +10982,6 @@
       html.${SCREENSHOT_MODE_CLASS} #${ID_CARD_CHECK_NAV_ID},
       html.${SCREENSHOT_MODE_CLASS} #${GRID_CARD_CHECK_NAV_ID},
       html.${SCREENSHOT_MODE_CLASS} .dup-identity-verification-ui,
-      html.${SCREENSHOT_MODE_CLASS} .dup-chatgpt-extension-ui,
       html.${SCREENSHOT_MODE_CLASS} #${REESTR_DZ_PRINCIPAL_BUTTON_ID},
       html.${SCREENSHOT_MODE_CLASS} #${REESTR_DZ_PRINCIPAL_SEPARATOR_ID},
       html.${SCREENSHOT_MODE_CLASS} #${REESTR_DZ_PRINCIPAL_OVERLAY_ID},

@@ -132,20 +132,6 @@
     },
     {
       "matches": [
-        "https://chatgpt.com/*",
-        "https://chat.openai.com/*"
-      ],
-      "css": [
-        "ChatGPT/chat_manager.css"
-      ],
-      "js": [
-        "ChatGPT/chat_manager.js"
-      ],
-      "run_at": "document_idle",
-      "all_frames": false
-    },
-    {
-      "matches": [
         "<all_urls>"
       ],
       "js": [

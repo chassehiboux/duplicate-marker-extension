@@ -10,8 +10,10 @@ extensionUpdateApi.runtime.onInstalled.addListener(({ reason }) => {
 
 function queryExtensionUpdateTabs() {
     const manifest = extensionUpdateApi.runtime.getManifest();
-    const url = [...new Set(manifest.content_scripts.flatMap(({ matches }) => matches))];
-    return extensionUpdateApi.tabs.query({ url, discarded: false });
+    // Global helper scripts do not make a site eligible for the update notice.
+    const url = [...new Set(manifest.content_scripts.flatMap(({ matches }) => matches))]
+        .filter((pattern) => pattern !== '<all_urls>');
+    return url.length ? extensionUpdateApi.tabs.query({ url, discarded: false }) : Promise.resolve([]);
 }
 
 async function showExtensionUpdateNotices() {

@@ -60,8 +60,6 @@
             callCenterRegistrySearch: null,
             // Команда StageJump и окно перекрёстной проверки паспорта, ИНН и даты смерти.
             identityVerificationTools: null,
-            // Быстрые и массовые действия с чатами на chatgpt.com.
-            chatgptChatTools: null,
             // Кнопка «Настройка столбцов», её окно, ручки перестановки и подсветка в глобальном поиске.
             columnManager: null,
             // Кнопки «Конец месяца» у полей окончания периода.
