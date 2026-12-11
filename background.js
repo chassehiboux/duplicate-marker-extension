@@ -1116,11 +1116,11 @@ async function usesDepartmentTaskContainers(sourceTab, url = sourceTab.url) {
     return settings.setting_department_containers !== false;
 }
 
-async function createDepartmentTaskTab(sourceTab, url, depid, beforeNavigate) {
+async function createDepartmentTaskTab(sourceTab, url, depid, beforeNavigate, directUrl = url) {
     const properties = { url, active: Boolean(beforeNavigate) };
     if (Number.isInteger(sourceTab.windowId)) properties.windowId = sourceTab.windowId;
     const chromium = globalThis.DupDepartmentChromium;
-    if (chromium) return chromium.createDepartmentTab(properties, depid, beforeNavigate);
+    if (chromium) return chromium.createDepartmentTab(properties, depid, beforeNavigate, directUrl);
     const targetUrl = new URL(url);
     const { departments, colors } = globalThis.DupDepartmentCatalog;
     const department = departments[depid];
@@ -1128,16 +1128,17 @@ async function createDepartmentTaskTab(sourceTab, url, depid, beforeNavigate) {
         targetUrl.pathname.match(/^\/login\/department\/(\d+)(?:\/|$)/i)?.[1] !== depid) {
         throw new Error('Адрес вкладки не соответствует контейнеру департамента.');
     }
+    if (new URL(directUrl).origin !== targetUrl.origin) throw new Error('Адрес страницы относится к другой базе.');
     const identity = await ensureDepartmentContainer({
         depid, title: department.title, color: colors[department.host], icon: DEPARTMENT_CONTAINER_ICON
     });
     properties.cookieStoreId = identity.cookieStoreId;
-    if (!beforeNavigate) return createTabAsync(properties);
+    if (!beforeNavigate) return createTabAsync({ ...properties, url: directUrl });
     const tab = await createTabAsync({ ...properties, url: 'about:blank', active: false });
     if (!Number.isInteger(tab?.id)) throw new Error('Не удалось открыть вкладку департамента.');
     try {
         await beforeNavigate(tab.id);
-        await updateTabAsync(tab.id, { url });
+        await updateTabAsync(tab.id, { url: directUrl });
     } catch (error) {
         await removeTabAsync(tab.id).catch(() => {});
         throw error;
@@ -1146,8 +1147,8 @@ async function createDepartmentTaskTab(sourceTab, url, depid, beforeNavigate) {
     return tab;
 }
 
-async function createEpguRegistryWorkerTab(sourceTab, url, depid) {
-    if (depid) return createDepartmentTaskTab(sourceTab, url, depid);
+async function createEpguRegistryWorkerTab(sourceTab, url, depid, directUrl) {
+    if (depid) return createDepartmentTaskTab(sourceTab, url, depid, undefined, directUrl);
     const properties = { url, active: false, openerTabId: sourceTab.id };
     if (Number.isInteger(sourceTab.windowId)) properties.windowId = sourceTab.windowId;
     if (sourceTab.cookieStoreId) properties.cookieStoreId = sourceTab.cookieStoreId;
@@ -1210,6 +1211,23 @@ async function waitForEpguDepartmentWorker(tabId, depid, label) {
     throw new Error(`Откройте департамент «${label}» через меню «Пирамиды», войдите в его контейнер и повторите операцию.`);
 }
 
+function getEpguRegistryWorkerSwitchUrl(switchUrl) {
+    const url = new URL(switchUrl);
+    url.pathname = url.pathname.replace(/^(\/login\/department\/\d+)(?:\/.*)?$/i, '$1/ovzid/fsspreestr');
+    url.hash = '';
+    return url.href;
+}
+
+async function openEpguRegistryListInContainer(tabId, directUrl, switchUrl, department) {
+    const tab = await waitForTabCompleteAsync(tabId, 30000);
+    const loadedUrl = tab?.url ? new URL(tab.url) : null;
+    if (tab?.status === 'complete' && loadedUrl?.origin === new URL(directUrl).origin &&
+        /^\/ovzid\/fsspreestr\/?$/i.test(loadedUrl.pathname) &&
+        await verifyEpguRegistryDepartmentInTab(tabId, department.depid)) return;
+    await updateTabAsync(tabId, { url: switchUrl, active: false });
+    await waitForEpguDepartmentWorker(tabId, department.depid, department.label);
+}
+
 async function runEpguRegistryScan(sourceTab, scanRequest) {
     const sourceTabId = sourceTab && Number.isInteger(sourceTab.id) ? sourceTab.id : null;
     if (!Number.isInteger(sourceTabId)) throw new Error('NO_SOURCE_TAB');
@@ -1224,7 +1242,7 @@ async function runEpguRegistryScan(sourceTab, scanRequest) {
 
     try {
         if (!isolated) {
-            const worker = await createEpguRegistryWorkerTab(sourceTab, scanRequest.departments[0].switchUrl);
+            const worker = await createEpguRegistryWorkerTab(sourceTab, 'about:blank');
             workerTabId = worker?.id;
             if (!Number.isInteger(workerTabId)) throw new Error('NO_WORKER_TAB');
         }
@@ -1242,16 +1260,15 @@ async function runEpguRegistryScan(sourceTab, scanRequest) {
 
             let departmentRows = null;
             try {
+                const switchUrl = getEpguRegistryWorkerSwitchUrl(department.switchUrl);
                 if (isolated) {
-                    const target = new URL(department.switchUrl);
-                    target.pathname = target.pathname.replace(/^(\/login\/department\/\d+)(?:\/.*)?$/i, '$1/ovzid/fsspreestr');
-                    target.hash = '';
-                    const worker = await createEpguRegistryWorkerTab(sourceTab, target.href, department.depid);
+                    const directUrl = new URL('/ovzid/fsspreestr', switchUrl).href;
+                    const worker = await createEpguRegistryWorkerTab(sourceTab, switchUrl, department.depid, directUrl);
                     workerTabId = worker?.id;
                     if (!Number.isInteger(workerTabId)) throw new Error('NO_WORKER_TAB');
-                    await waitForEpguDepartmentWorker(workerTabId, department.depid, department.label);
+                    await openEpguRegistryListInContainer(workerTabId, directUrl, switchUrl, department);
                 } else {
-                    await navigateEpguRegistryWorkerTab(workerTabId, department.switchUrl, department.depid);
+                    await navigateEpguRegistryWorkerTab(workerTabId, switchUrl, department.depid);
                 }
                 let lastFetchError = null;
                 for (let attempt = 1; attempt <= 2; attempt += 1) {

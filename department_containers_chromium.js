@@ -103,10 +103,14 @@
         const key = tabKey(tabId);
         const container = await engine.ensureContainer(containerName(depid));
         try {
-            await chrome.storage.session.set({ [key]: { depid, host: url.hostname, switchPending: !internal, internal } });
-            await updateTabAllowance(tabId, url.hostname);
-            await engine.assignTab(tabId, container.id);
-            await engine.prepareNavigation(url.href);
+            const results = await Promise.allSettled([
+                chrome.storage.session.set({ [key]: { depid, host: url.hostname, switchPending: !internal, internal } }),
+                updateTabAllowance(tabId, url.hostname),
+                engine.assignTab(tabId, container.id),
+                engine.prepareNavigation(url.href)
+            ]);
+            const failure = results.find(result => result.status === 'rejected');
+            if (failure) throw failure.reason;
             await chrome.tabs.update(tabId, { url: url.href });
         } catch (error) {
             await Promise.allSettled([engine.assignTab(tabId, null), forgetTab(tabId)]);
@@ -174,15 +178,17 @@
         return Boolean(await engine.getTabContainer(sourceTabId)) || await isEnabled();
     }
 
-    async function createDepartmentTab(properties, depid, beforeNavigate) {
+    async function createDepartmentTab(properties, depid, beforeNavigate, directUrl) {
         const url = parseTarget(properties.url);
         if (!url || departments[depid]?.host !== url.hostname || parseExplicitDepartment(url) !== depid) {
             throw new Error('Адрес служебной вкладки не соответствует контейнеру департамента.');
         }
+        const destination = directUrl ? parseTarget(directUrl) : url;
+        if (destination?.origin !== url.origin) throw new Error('Адрес страницы относится к другой базе.');
         const tab = await chrome.tabs.create({ ...properties, active: false, url: 'about:blank' });
         try {
             if (beforeNavigate) await beforeNavigate(tab.id);
-            await openInTab(tab.id, url, depid, !properties.active);
+            await openInTab(tab.id, destination, depid, !properties.active);
         } catch (error) {
             await chrome.tabs.remove(tab.id).catch(() => {});
             throw error;

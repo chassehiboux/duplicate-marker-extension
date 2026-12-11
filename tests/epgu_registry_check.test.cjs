@@ -18,13 +18,14 @@ const registryScan = {
   restoreDepid: '11', restoreUrl: registryDepartments[0].switchUrl
 };
 
-function registryWorker({ firefox = false, enabled = true, loggedOut = '' } = {}) {
+function registryWorker({ firefox = false, enabled = true, loggedOut = '', needsSwitch = '' } = {}) {
   const calls = [];
   const tabs = new Map();
+  const urls = new Map();
   const create = async (properties, depid) => {
-    if (depid) assert.equal(new URL(properties.url).pathname, `/login/department/${depid}/ovzid/fsspreestr`);
     const id = tabs.size + 10;
-    tabs.set(id, depid);
+    tabs.set(id, depid === needsSwitch ? 'wrong-department' : depid);
+    urls.set(id, properties.url);
     calls.push(['create', id, depid, properties.active]);
     return { id };
   };
@@ -37,14 +38,14 @@ function registryWorker({ firefox = false, enabled = true, loggedOut = '' } = {}
     },
     DupDepartmentChromium: firefox ? undefined : {
       usesDepartmentContainers: async (id, url) => id === registrySource.id && url === registrySource.url && enabled,
-      createDepartmentTab: create
+      createDepartmentTab: (properties, depid, beforeNavigate, directUrl) => create({ ...properties, url: directUrl }, depid)
     },
     isDepartmentContainerSupported: () => firefox,
     chromeStorageGetAsync: async () => ({ setting_department_containers: enabled }),
     ensureDepartmentContainer: async ({ depid }) => ({ cookieStoreId: `firefox-container-${depid}` }),
     createTabAsync: properties => create(properties, properties.cookieStoreId?.split('-').at(-1)),
     sendTabMessageAsync: async () => {},
-    waitForTabCompleteAsync: async () => ({ status: 'complete' }),
+    waitForTabCompleteAsync: async id => ({ status: 'complete', url: urls.get(id) }),
     verifyEpguRegistryDepartmentInTab: async (id, depid) => tabs.get(id) === depid && depid !== loggedOut,
     navigateEpguRegistryWorkerTab: async (id, url, depid) => {
       tabs.set(id, depid);
@@ -59,17 +60,25 @@ function registryWorker({ firefox = false, enabled = true, loggedOut = '' } = {}
       return { registryId: '23' };
     },
     removeTabAsync: async id => calls.push(['close', id]),
-    updateTabAsync: async (id, props) => calls.push(['activate', id, props.active])
+    updateTabAsync: async (id, props) => {
+      if (props.url) {
+        urls.set(id, props.url);
+        const depid = new URL(props.url).pathname.split('/')[3];
+        tabs.set(id, depid);
+        calls.push(['switch', id, depid]);
+      } else calls.push(['activate', id, props.active]);
+    }
   });
   vm.runInContext(section(background, 'async function usesDepartmentTaskContainers(', 'function executeScriptInTabAsync('), context);
-  return { context, calls };
+  return { context, calls, urls };
 }
 
 for (const firefox of [false, true]) {
   test(`scans separate ${firefox ? 'Firefox' : 'Chromium'} department sessions`, async () => {
-    const { context, calls } = registryWorker({ firefox });
+    const { context, calls, urls } = registryWorker({ firefox });
     const result = await context.runEpguRegistryScan(registrySource, registryScan);
     assert.deepEqual(Array.from(result.rows, row => row.depid), ['11', '12']);
+    assert.deepEqual([...urls.values()], Array(2).fill(`https://${registryHost}/ovzid/fsspreestr`));
     assert.deepEqual(calls, [
       ['create', 10, '11', false], ['collect', 10, '11'], ['close', 10],
       ['create', 11, '12', false], ['collect', 11, '12'], ['close', 11],
@@ -81,7 +90,14 @@ for (const firefox of [false, true]) {
 test('rejects a partial scan when a department session requires login', async () => {
   const { context, calls } = registryWorker({ loggedOut: '12' });
   await assert.rejects(() => context.runEpguRegistryScan(registrySource, registryScan), /Департамент 12.*войдите/);
-  assert.deepEqual(calls.slice(-3), [['create', 11, '12', false], ['close', 11], ['activate', 1, true]]);
+  assert.deepEqual(calls.slice(-4), [['create', 11, '12', false], ['switch', 11, '12'], ['close', 11], ['activate', 1, true]]);
+});
+
+test('explicitly switches the container only when its registry page opens in another department', async () => {
+  const { context, calls } = registryWorker({ needsSwitch: '12' });
+  const result = await context.runEpguRegistryScan(registrySource, registryScan);
+  assert.deepEqual(Array.from(result.rows, row => row.depid), ['11', '12']);
+  assert.deepEqual(calls.filter(([kind]) => kind === 'switch'), [['switch', 11, '12']]);
 });
 
 test('conducts and reads the result in the target container without switching back', async () => {
@@ -102,6 +118,8 @@ test('restores the original department after scanning a shared session', async (
   await context.runEpguRegistryScan(registrySource, registryScan);
   assert.deepEqual(calls.filter(([kind]) => kind === 'navigate').map(([, id, depid]) => [id, depid]),
     [[10, '11'], [10, '12'], [10, '11']]);
+  assert.deepEqual(calls.filter(([kind]) => kind === 'navigate').map(([, , , url]) => new URL(url).pathname),
+    ['/login/department/11/ovzid/fsspreestr', '/login/department/12/ovzid/fsspreestr', '/login/department/11/ovzid/epgurequests']);
 });
 
 test('Chromium assigns the target container before the first site navigation', async () => {
@@ -136,15 +154,15 @@ test('Chromium assigns the target container before the first site navigation', a
   assert.deepEqual(calls, []);
   await chromium.DupDepartmentChromium.createDepartmentTab({ url, active: false }, '12');
   assert.deepEqual(calls, [
-    ['create', 'about:blank'], 'Пирамида / 12', 'allow', ['assign', 8, 'target'],
-    ['prepare', url], ['navigate', 8, url]
+    ['create', 'about:blank'], 'Пирамида / 12', ['assign', 8, 'target'],
+    ['prepare', url], 'allow', ['navigate', 8, url]
   ]);
   calls.length = 0;
   await chromium.DupDepartmentChromium.createDepartmentTab({ url, active: true }, '12',
     async id => calls.push(['set destination state', id]));
   assert.deepEqual(calls, [
     ['create', 'about:blank'], ['set destination state', 8],
-    'Пирамида / 12', 'allow', ['assign', 8, 'target'], ['prepare', url],
+    'Пирамида / 12', ['assign', 8, 'target'], ['prepare', url], 'allow',
     ['navigate', 8, url], ['navigate', 8, undefined]
   ]);
 });
