@@ -124,6 +124,10 @@ test('restores the original department after scanning a shared session', async (
 
 test('Chromium assigns the target container before the first site navigation', async () => {
   const calls = [];
+  const positions = [];
+  const strip = [];
+  const assigned = new Map();
+  const containers = new Map();
   const listener = { addListener() {} };
   let onMessage;
   let settings;
@@ -132,6 +136,9 @@ test('Chromium assigns the target container before the first site navigation', a
     DupDepartmentSessionEngine: {
       ensureContainer: async name => { calls.push(name); return { id: 'target' }; },
       assignTab: async (id, container) => calls.push(['assign', id, container]),
+      listTabs: async () => Array.from(assigned, ([tabId, containerId]) => ({ tabId, containerId })),
+      listContainers: async () => Array.from(containers, ([id, name]) => ({ id, name })),
+      waitForGroups: async () => {},
       prepareNavigation: async url => calls.push(['prepare', url])
     },
     chrome: {
@@ -141,9 +148,12 @@ test('Chromium assigns the target container before the first site navigation', a
       webRequest: { onErrorOccurred: listener, onBeforeRequest: listener },
       storage: { onChanged: listener, local: { get: async key => ({ [key]: settings }) }, session: { set: async () => {} } },
       declarativeNetRequest: { getSessionRules: async () => [], updateSessionRules: async () => calls.push('allow') },
+      tabGroups: { move: async (id, { index }) => positions.push({ group: id, index }) },
       tabs: {
         onRemoved: listener,
+        query: async ({ pinned }) => strip.filter(tab => tab.pinned === pinned),
         create: async props => { calls.push(['create', props.url]); return { id: 8 }; },
+        move: async (id, { index }) => positions.push({ id, index }),
         update: async (id, props) => calls.push(['navigate', id, props.url])
       }
     }
@@ -172,7 +182,7 @@ test('Chromium assigns the target container before the first site navigation', a
   const entry = 'chrome-extension://test/department_container_entry.html';
   const source = 'https://81.pyramid.vostok-electra.ru/ovzid/status/all';
   const choose = (params = {}, original = source) => new Promise(resolve => {
-    const sender = { url: entry + '#' + original, tab: { id: 8 }, frameId: 0 };
+    const sender = { url: entry + '#' + original, tab: { id: 8, windowId: 1, groupId: -1 }, frameId: 0 };
     assert.equal(onMessage({ action: 'DEPARTMENT_CONTAINER_ENTRY', ...params }, sender, resolve), true);
   });
   const testHost = 'pyrtest.vostok-electra.ru';
@@ -210,6 +220,34 @@ test('Chromium assigns the target container before the first site navigation', a
   assert.equal(updated.bases[1].options.some(({ id }) => id === '11'), false);
   assert.equal(updated.bases.at(-1).options.some(({ id }) => id === '47' || id === '11'), false);
   assert.equal((await choose({ host: registryHost, depid: '11' })).success, false);
+
+  const kurganHost = 'kgn.pyramid.vostok-electra.ru';
+  const open = (host, depid) => chromium.DupDepartmentChromium.openFromPage({
+    depid, url: `https://${host}/login/department/${depid}/ovzid/status/all`
+  }, { url, tab: { id: 10, windowId: 1 }, frameId: 0 });
+  strip.push(
+    { id: 1, index: 0, groupId: -1, pinned: true },
+    { id: 10, index: 1, groupId: -1, pinned: false },
+    { id: 11, index: 2, groupId: -1, pinned: false },
+    { id: 12, index: 3, groupId: 5, pinned: false },
+    { id: 8, index: 4, groupId: 8, pinned: false }
+  );
+  assigned.set(10, 'main');
+  assigned.set(12, 'ches-group');
+  containers.set('main', 'Пирамида / 12');
+  containers.set('ches-group', 'Пирамида / 81');
+  await open(kurganHost, '40');
+  assert.deepEqual(positions.at(-1), { group: 8, index: 1 });
+  await open(registryHost, '47');
+  assert.deepEqual(positions.at(-1), { group: 8, index: 1 });
+  await open(registryHost, '12');
+  assert.deepEqual(positions.at(-1), { group: 8, index: 3 });
+  const moves = positions.length;
+  await open(testHost, '12');
+  assert.equal(positions.length, moves);
+  strip.at(-1).groupId = -1;
+  await choose({ host: kurganHost, depid: '40' });
+  assert.deepEqual(positions.at(-1), { id: 8, index: 1 });
 });
 
 test('a container tab retries a timed-out GET once per failure and stops on a new navigation', async () => {

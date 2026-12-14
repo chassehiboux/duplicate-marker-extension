@@ -20,7 +20,8 @@ PATCHES = {
     "background.js": {
         # The app owns the entry point, toolbar and all extension-page messages.
         "Mi(t,i),vn(n),ut(r,t.log),globalThis.facet=i,globalThis.facetMenuClick=n.handleMenuClick":
-            "Mi(t,i),vn(n),globalThis.DupDepartmentSessionEngine=i",
+            "Mi(t,i),vn(n),globalThis.DupDepartmentSessionEngine=i,"
+            "i.waitForGroups=async()=>{await n.ready;await n.groups.idle()}",
         "if(!o)return!1;c=Ti(n,String(e.method),e.args).then(e=>({ok:!0,value:e}),e=>({ok:!1,error:e instanceof Error?e.message:String(e)}))":
             "return!1",
         "`/held.html`": "`/department_container_entry.html`",

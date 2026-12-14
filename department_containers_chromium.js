@@ -105,14 +105,21 @@
         return host === TEST_HOST ? testDepartmentIds.includes(depid) : departments[depid]?.host === host;
     }
 
-    async function getBaseOptions() {
+    async function getDepartmentSettings() {
         const stored = await chrome.storage.local.get(GLOBAL_SETTINGS_CACHE);
-        const settings = stored[GLOBAL_SETTINGS_CACHE]?.departments?.value;
+        return stored[GLOBAL_SETTINGS_CACHE]?.departments?.value;
+    }
+
+    function getDepartmentOrder(settings) {
         const order = Array.isArray(settings?.order) ? settings.order : visibleOrder;
+        return [...new Set([...order, ...Object.keys(departments)])].filter((id) => Object.hasOwn(departments, id));
+    }
+
+    async function getBaseOptions() {
+        const settings = await getDepartmentSettings();
         const hidden = Array.isArray(settings?.hidden) ? new Set(settings.hidden) : null;
         const defaults = new Set(visibleOrder);
-        const ids = [...new Set([...order, ...Object.keys(departments)])].filter((id) =>
-            Object.hasOwn(departments, id) && (hidden ? !hidden.has(id) : defaults.has(id)));
+        const ids = getDepartmentOrder(settings).filter((id) => hidden ? !hidden.has(id) : defaults.has(id));
         return hosts.map((host) => ({
             host,
             title: bases[host],
@@ -122,6 +129,63 @@
                     return { id, title: (host === TEST_HOST && testMenuLabel) || menuLabel || title };
                 })
         }));
+    }
+
+    async function placeDepartmentTab(windowId, tabId, host, depid) {
+        await engine.waitForGroups();
+        const [tabs, assignments, containers, settings] = await Promise.all([
+            chrome.tabs.query({ windowId, pinned: false }),
+            engine.listTabs(),
+            engine.listContainers(),
+            getDepartmentSettings()
+        ]);
+        const order = getDepartmentOrder(settings);
+        const rank = (base, index) => hosts.indexOf(base) * order.length + index;
+        const ranks = new Map(hosts.flatMap((base) => order.flatMap((id, index) =>
+            matchesDepartment(id, base) ? [[containerName(id, base), rank(base, index)]] : [])));
+        const ranksByContainer = new Map(containers.map(({ id, name }) => [id, ranks.get(name)]));
+        const ranksByTab = new Map(assignments.map(({ tabId, containerId }) => [tabId, ranksByContainer.get(containerId)]));
+        const targetRank = ranks.get(containerName(depid, host));
+        const movingTab = tabs.find(({ id }) => id === tabId);
+        if (!movingTab) return;
+        const groupBounds = new Map();
+        for (const { groupId, index } of tabs) {
+            if (groupId < 0) continue;
+            const bounds = groupBounds.get(groupId);
+            groupBounds.set(groupId, bounds
+                ? [Math.min(bounds[0], index), Math.max(bounds[1], index)]
+                : [index, index]);
+        }
+        const movingGroup = groupBounds.get(movingTab.groupId);
+        // The container engine already inserted the tab into its existing group.
+        if (movingGroup && movingGroup[0] !== movingGroup[1]) return;
+
+        let nextDepartmentIndex;
+        let lastDepartmentIndex;
+        for (const { id, index, groupId } of tabs.sort((left, right) => left.index - right.index)) {
+            if (id === tabId) continue;
+            const tabRank = ranksByTab.get(id);
+            if (tabRank === undefined) continue;
+            const [first, last] = groupBounds.get(groupId) || [index, index];
+            if (tabRank > targetRank) {
+                nextDepartmentIndex = first;
+                break;
+            }
+            lastDepartmentIndex = last;
+        }
+        const insertion = nextDepartmentIndex ?? (lastDepartmentIndex === undefined ? undefined : lastDepartmentIndex + 1);
+        if (insertion === undefined) return;
+        const index = insertion > movingTab.index ? insertion - 1 : insertion;
+        if (index === movingTab.index) return;
+        if (movingGroup) await chrome.tabGroups.move(movingTab.groupId, { index });
+        else await chrome.tabs.move(tabId, { index });
+    }
+
+    let departmentTabQueue = Promise.resolve();
+    function queueDepartmentTab(operation) {
+        const result = departmentTabQueue.then(operation);
+        departmentTabQueue = result.catch(() => {});
+        return result;
     }
 
     async function openInTab(tabId, url, depid, internal = false) {
@@ -154,21 +218,27 @@
             parseExplicitDepartment(url) !== data.depid) {
             throw new Error('Не удалось определить контейнер департамента.');
         }
-        const { windowId, groupId } = sender.tab;
-        const properties = { windowId, active: false, url: 'about:blank' };
-        if (groupId >= 0) {
-            const groupTabs = await chrome.tabs.query({ windowId, groupId }).catch(() => []);
-            if (groupTabs.length) properties.index = Math.max(...groupTabs.map(({ index }) => index)) + 1;
-        }
-        const tab = await chrome.tabs.create(properties);
-        try {
-            await openInTab(tab.id, url, data.depid);
-            await chrome.tabs.update(tab.id, { active: true });
-            return { success: true, tabId: tab.id };
-        } catch (error) {
-            await chrome.tabs.remove(tab.id).catch(() => {});
-            throw error;
-        }
+        return queueDepartmentTab(async () => {
+            const { windowId } = sender.tab;
+            const tab = await chrome.tabs.create({ windowId, active: false, url: 'about:blank' });
+            try {
+                await openInTab(tab.id, url, data.depid);
+                await placeDepartmentTab(windowId, tab.id, url.hostname, data.depid).catch(() => {});
+                await chrome.tabs.update(tab.id, { active: true });
+                return { success: true, tabId: tab.id };
+            } catch (error) {
+                await chrome.tabs.remove(tab.id).catch(() => {});
+                throw error;
+            }
+        });
+    }
+
+    async function openEntryDepartment(tab, url, depid) {
+        return queueDepartmentTab(async () => {
+            await openInTab(tab.id, url, depid);
+            await placeDepartmentTab(tab.windowId, tab.id, url.hostname, depid).catch(() => {});
+            return { success: true };
+        });
     }
 
     async function updateInternalTab(tabId, properties, openerTabId) {
@@ -237,8 +307,7 @@
         const explicit = parseExplicitDepartment(url);
         if (explicit) {
             if (!matchesDepartment(explicit, url.hostname)) throw new Error('Департамент из ссылки отсутствует в списке этой базы.');
-            await openInTab(tabId, url, explicit);
-            return { success: true };
+            return openEntryDepartment(sender.tab, url, explicit);
         }
         const baseOptions = await getBaseOptions();
         if (!request.depid) return { success: true, bases: baseOptions, host: url.hostname };
@@ -247,8 +316,7 @@
         // Ссылку для переключения департамента выдаёт сама целевая база после входа.
         // При переходе между базами не переносим исходный путь и его параметры.
         const destination = base.host === url.hostname ? url : new URL('https://' + base.host + '/');
-        await openInTab(tabId, destination, request.depid);
-        return { success: true };
+        return openEntryDepartment(sender.tab, destination, request.depid);
     }
 
     async function checkDepartment(request, sender) {

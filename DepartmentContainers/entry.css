@@ -59,7 +59,7 @@ button {
   border: 1px solid var(--accent);
   border-radius: 0.2rem;
   min-width: 0;
-  min-height: clamp(14px, calc((100vh - 112px) / var(--rows)), 24px);
+  min-height: clamp(14px, calc((100vh - var(--layout-space, 112px)) / var(--rows)), 24px);
   padding: 0 5px;
   font: 600 0.75rem/1 "Segoe UI", sans-serif;
   text-align: start;
@@ -75,6 +75,23 @@ button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 
 @media (max-width: 49rem) {
   #departments:not([hidden]) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (min-width: 100rem) and (min-height: 48rem) {
+  main {
+    width: max-content;
+    max-width: 100%;
+  }
+
+  #departments:not([hidden]) {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    --layout-space: 170px;
+  }
+}
+
+@media (min-width: 100rem) and (max-width: 112rem) and (min-height: 48rem) {
+  #departments:not([hidden]) { --layout-space: 220px; }
+  .department-buttons { gap: 0; }
 }
 
 @media (max-height: 39rem) {

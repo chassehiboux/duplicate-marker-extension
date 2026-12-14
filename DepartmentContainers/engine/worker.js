@@ -5056,7 +5056,10 @@
   }
   function Ni() {
     let t4 = new di(), n4 = new _n2(t4), r3 = lt2(), i3 = wi(t4, n4, () => e.declarativeNetRequest.getSessionRules(), e, void 0, r3);
-    Mi(t4, i3), vn2(n4), globalThis.DupDepartmentSessionEngine = i3, n4.start(t4.start()).then(() => void 0);
+    Mi(t4, i3), vn2(n4), globalThis.DupDepartmentSessionEngine = i3, i3.waitForGroups = async () => {
+      await n4.ready;
+      await n4.groups.idle();
+    }, n4.start(t4.start()).then(() => void 0);
   }
   var Pi = st2({ type: `module`, main: Ni });
   var Fi = { debug: (...e6) => ([...e6], void 0), log: (...e6) => ([...e6], void 0), warn: (...e6) => ([...e6], void 0), error: (...e6) => ([...e6], void 0) };
