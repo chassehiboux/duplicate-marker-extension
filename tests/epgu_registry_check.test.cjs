@@ -241,12 +241,16 @@ test('Chromium assigns the target container before the first site navigation', a
   assert.ok(testOptions.every(({ id }) => overview.bases[1].options.some(option => option.id === id)));
   assert.equal((await choose({ host: testHost, depid: '39' })).success, false);
   assert.deepEqual(calls, []);
+  assert.equal(chromium.DupDepartmentChromium.getEntryPageUrl(source), entry + '#' + source);
   await choose({ host: testHost, depid: '12' });
   assert.equal(calls[0], 'Пирамида Тестовая / 12');
-  assert.deepEqual(calls.at(-1), ['navigate', 8, `https://${testHost}/`]);
+  assert.deepEqual(calls.at(-1), ['navigate', 8, `https://${testHost}/ovzid/status/all`]);
   calls.length = 0;
-  await choose({ host: overview.host, depid: '81' });
+  await choose({ host: overview.host, depid: '81' }, `https://${overview.host}/`);
   assert.deepEqual(calls.at(-1), ['navigate', 8, source]);
+  const search = `https://${testHost}/bus/globalsearch`;
+  await choose({ host: testHost, depid: '12' }, search);
+  assert.deepEqual(calls.at(-1), ['navigate', 8, search]);
   const explicit = `https://${testHost}/login/department/6/ovzid/status/all`;
   calls.length = 0;
   assert.equal((await choose({}, explicit)).success, true);

@@ -13,6 +13,7 @@
     const { bases, departments, visibleOrder, testDepartmentIds } = globalThis.DupDepartmentCatalog;
     const TEST_HOST = 'pyrtest.vostok-electra.ru';
     const SSO_ORIGIN = 'https://pyramid.vostok-electra.ru';
+    const DEFAULT_PAGE = '/ovzid/status/all';
     const SSO_PATH = '/login/pyrsso';
     const SSO_REDIRECT_PATH = SSO_PATH + '/redirect';
     const SSO_WAIT_MS = 25000;
@@ -43,7 +44,7 @@
 
     function getEntryPageUrl(value) {
         const url = parseTarget(value);
-        return url ? ENTRY_URL + '#' + url.origin + '/' : null;
+        return url ? ENTRY_URL + '#' + url.origin + DEFAULT_PAGE : null;
     }
 
     async function isEnabled() {
@@ -471,7 +472,10 @@
         if (!base?.options.some(({ id }) => id === request.depid)) throw new Error('Выберите департамент этой базы.');
         // Ссылку для переключения департамента выдаёт сама целевая база после входа.
         // При переходе между базами не переносим исходный путь и его параметры.
-        const destination = base.host === url.hostname ? url : new URL('https://' + base.host + '/');
+        const isBareOrigin = url.pathname === '/' && !url.search && !url.hash;
+        const destination = base.host === url.hostname && !isBareOrigin
+            ? url
+            : new URL(DEFAULT_PAGE, 'https://' + base.host);
         return navigateEntryDepartment(sender.tab, destination, request.depid, sender.url);
     }
 
