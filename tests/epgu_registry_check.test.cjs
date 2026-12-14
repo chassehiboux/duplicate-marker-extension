@@ -311,8 +311,13 @@ test('Chromium assigns the target container before the first site navigation', a
   containers.set('ches-group', 'Пирамида / 81');
   await open(kurganHost, '40');
   assert.deepEqual(positions.at(-1), { group: 8, index: 1 });
+  calls.length = 0;
   await open(registryHost, '47');
   assert.deepEqual(positions.at(-1), { group: 8, index: 1 });
+  assert.equal(calls.filter(call => Array.isArray(call) && call[0] === 'create').length, 2);
+  const loaderAssignment = calls.findIndex(call => Array.isArray(call) && call[0] === 'assign' && call[1] === 8);
+  const backgroundCreation = calls.findLastIndex(call => Array.isArray(call) && call[0] === 'create');
+  assert.ok(loaderAssignment >= 0 && loaderAssignment < backgroundCreation);
   assert.deepEqual(Array.from(signInCalls[0].args), [
     'https://pyramid.vostok-electra.ru/login/pyrsso', '/login/pyrsso/redirect'
   ]);

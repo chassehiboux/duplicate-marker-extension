@@ -356,6 +356,15 @@
     }
 
     async function navigateThroughSso(foreground, url, depid, expectedPage) {
+        const container = await engine.ensureContainer(containerName(depid, url.hostname));
+        const loader = await chrome.tabs.get(foreground.id);
+        if (loader.url !== expectedPage || (loader.pendingUrl && loader.pendingUrl !== expectedPage)) {
+            throw new Error('Вкладка уже перешла на другую страницу.');
+        }
+        await engine.assignTab(foreground.id, container.id);
+        // Пока вход выполняется в фоне, обе вкладки должны относиться к выбранному департаменту.
+        await queueDepartmentTab(() => placeDepartmentTab(foreground.windowId, foreground.id, url.hostname, depid)).catch(() => {});
+
         const backgroundTab = await chrome.tabs.create({ windowId: foreground.windowId, active: false, url: 'about:blank' });
         const login = waitForPyramidSignIn(backgroundTab.id, foreground.id);
         try {
