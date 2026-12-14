@@ -232,17 +232,6 @@ test('Chromium assigns the target container before the first site navigation', a
   const choose = (params = {}, original = source) => entryMessage(entry + '#' + original, params);
   const loadingUrl = entry + '?loading=1';
   const loadDepartment = (params = {}) => entryMessage(loadingUrl, params);
-  const inBackground = async operation => {
-    const movingTab = strip.find(tab => tab.id === 8);
-    newTabId = 108;
-    if (movingTab) movingTab.id = newTabId;
-    try {
-      return await operation();
-    } finally {
-      newTabId = 8;
-      if (movingTab) movingTab.id = 8;
-    }
-  };
   const testHost = 'pyrtest.vostok-electra.ru';
   const overview = await choose();
   assert.equal(overview.success, true);
@@ -252,21 +241,17 @@ test('Chromium assigns the target container before the first site navigation', a
   assert.ok(testOptions.every(({ id }) => overview.bases[1].options.some(option => option.id === id)));
   assert.equal((await choose({ host: testHost, depid: '39' })).success, false);
   assert.deepEqual(calls, []);
-  assert.equal(chromium.DupDepartmentChromium.getEntryPageUrl(source), entry + '#' + source);
-  assert.equal((await inBackground(() => choose({ host: testHost, depid: '12' }))).success, true);
-  assert.ok(calls.includes('Пирамида Тестовая / 12'));
-  assert.deepEqual(calls.at(-1), ['navigate', 108, `https://${testHost}/ovzid/status/all`]);
+  await choose({ host: testHost, depid: '12' });
+  assert.equal(calls[0], 'Пирамида Тестовая / 12');
+  assert.deepEqual(calls.at(-1), ['navigate', 8, `https://${testHost}/`]);
   calls.length = 0;
-  await inBackground(() => choose({ host: overview.host, depid: '81' }, 'https://81.pyramid.vostok-electra.ru/'));
-  assert.deepEqual(calls.at(-1), ['navigate', 108, source]);
-  const otherPage = `https://${testHost}/bus/globalsearch`;
-  await choose({ host: testHost, depid: '12' }, otherPage);
-  assert.deepEqual(calls.at(-1), ['navigate', 8, otherPage]);
+  await choose({ host: overview.host, depid: '81' });
+  assert.deepEqual(calls.at(-1), ['navigate', 8, source]);
   const explicit = `https://${testHost}/login/department/6/ovzid/status/all`;
   calls.length = 0;
-  assert.equal((await inBackground(() => choose({}, explicit))).success, true);
-  assert.ok(calls.includes('Пирамида Тестовая / 6'));
-  assert.deepEqual(calls.at(-1), ['navigate', 108, explicit]);
+  assert.equal((await choose({}, explicit)).success, true);
+  assert.equal(calls[0], 'Пирамида Тестовая / 6');
+  assert.deepEqual(calls.at(-1), ['navigate', 8, explicit]);
   calls.length = 0;
   const opened = await chromium.DupDepartmentChromium.openFromPage({ depid: '6', url: explicit }, {
     url: `https://${testHost}/`,
@@ -278,14 +263,13 @@ test('Chromium assigns the target container before the first site navigation', a
   const loading = await loadDepartment();
   assert.equal(loading.base, 'Тестовая');
   assert.match(loading.title, /Ноябрьск/);
-  assert.equal(loading.registry, true);
   containerError = new Error('Контейнер временно недоступен');
-  assert.equal((await inBackground(() => loadDepartment({ start: true }))).error, containerError.message);
+  assert.equal((await loadDepartment({ start: true })).error, containerError.message);
   assert.equal(currentUrl, loadingUrl);
   containerError = null;
-  assert.equal((await inBackground(() => loadDepartment({ start: true }))).success, true);
+  assert.equal((await loadDepartment({ start: true })).success, true);
   assert.ok(calls.includes('Пирамида Тестовая / 6'));
-  assert.deepEqual(calls.at(-1), ['navigate', 108, explicit]);
+  assert.deepEqual(calls.at(-1), ['navigate', 8, explicit]);
   assert.equal((await loadDepartment()).success, false);
   settings = { departments: { value: { order: ['47', '12'], hidden: ['11'] } } };
   const updated = await choose();
@@ -299,7 +283,16 @@ test('Chromium assigns the target container before the first site navigation', a
     await chromium.DupDepartmentChromium.openFromPage({
       depid, url: `https://${host}/login/department/${depid}/ovzid/status/all`
     }, { url, tab: { id: 10, windowId: 1 }, frameId: 0 });
-    assert.equal((await inBackground(() => loadDepartment({ start: true }))).success, true);
+    if (host === registryHost) {
+      newTabId = 108;
+      strip.at(-1).id = newTabId;
+    }
+    try {
+      assert.equal((await loadDepartment({ start: true })).success, true);
+    } finally {
+      newTabId = 8;
+      strip.at(-1).id = 8;
+    }
   };
   strip.push(
     { id: 1, index: 0, groupId: -1, pinned: true },
@@ -320,15 +313,15 @@ test('Chromium assigns the target container before the first site navigation', a
     'https://pyramid.vostok-electra.ru/login/pyrsso', '/login/pyrsso/redirect'
   ]);
   assert.equal(signInCalls[0].tabId, 108);
-  assert.equal(closedTabs.at(-1), 8);
+  assert.deepEqual(closedTabs, [8]);
   await open(registryHost, '12');
   assert.deepEqual(positions.at(-1), { group: 8, index: 3 });
   const moves = positions.length;
   await open(testHost, '12');
   assert.equal(positions.length, moves);
   strip.at(-1).groupId = -1;
-  await inBackground(() => choose({ host: kurganHost, depid: '40' }));
-  assert.deepEqual(positions.at(-1), { id: 108, index: 1 });
+  await choose({ host: kurganHost, depid: '40' });
+  assert.deepEqual(positions.at(-1), { id: 8, index: 1 });
 });
 
 test('a container tab retries a timed-out GET once per failure and stops on a new navigation', async () => {
