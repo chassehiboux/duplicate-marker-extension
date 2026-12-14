@@ -8,12 +8,12 @@
         "xmlhttprequest"
       ],
       "initiatorDomains": [
-        "use strict",
         "kgn.pyramid.vostok-electra.ru",
         "pyramid.vostok-electra.ru",
         "yuric.pyramid.vostok-electra.ru",
         "81.pyramid.vostok-electra.ru",
-        "pyramid.nesko-nv.ru"
+        "pyramid.nesko-nv.ru",
+        "pyrtest.vostok-electra.ru"
       ]
     },
     "action": {

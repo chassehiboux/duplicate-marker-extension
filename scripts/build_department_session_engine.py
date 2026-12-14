@@ -133,7 +133,8 @@ def main():
         raise ValueError("Unexpected SplitSession Lite archive checksum")
 
     catalog_path = OUTPUT.parents[1] / "department_containers_catalog.js"
-    host_source = catalog_path.read_text(encoding="utf-8").split("const DEPARTMENT_CONTAINER_CONFIG", 1)[0]
+    catalog = catalog_path.read_text(encoding="utf-8")
+    host_source = catalog.split("bases: Object.freeze({", 1)[1].split("})", 1)[0]
     hosts = [line.split("'")[1] for line in host_source.splitlines() if line.strip().startswith("'")]
     if not hosts:
         raise ValueError("No Pyramid hosts in department catalog")

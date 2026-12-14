@@ -75,6 +75,20 @@
   globalThis.DupDepartmentCatalog = Object.freeze({
     departments: DEPARTMENT_CONTAINER_CONFIG,
     colors: DEPARTMENT_CONTAINER_HOST_COLORS,
+    bases: Object.freeze({
+      'kgn.pyramid.vostok-electra.ru': 'Курган',
+      'pyramid.vostok-electra.ru': 'Основная',
+      'yuric.pyramid.vostok-electra.ru': 'ЮРИЦ',
+      '81.pyramid.vostok-electra.ru': 'ЧЭС',
+      'pyramid.nesko-nv.ru': 'НЭСКО',
+      'pyrtest.vostok-electra.ru': 'Тестовая'
+    }),
+    // Департаменты Основной базы, видимые в меню тестовой базы.
+    testDepartmentIds: Object.freeze([
+      '61', '16', '62', '24', '14', '60', '82', '72', '68', '19', '11',
+      '66', '59', '12', '67', '69', '41', '83', '6', '36', '34', '32',
+      '28', '29', '56', '27', '30', '31', '35', '37', '33', '38'
+    ]),
     visibleOrder: Object.freeze([
       '39', '43', '40', '61', '16', '62', '24', '14', '60', '82',
       '72', '68', '19', '11', '66', '59', '12', '67', '69', '94',

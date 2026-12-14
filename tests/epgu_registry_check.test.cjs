@@ -125,23 +125,21 @@ test('restores the original department after scanning a shared session', async (
 test('Chromium assigns the target container before the first site navigation', async () => {
   const calls = [];
   const listener = { addListener() {} };
+  let onMessage;
+  let settings;
   const chromium = vm.createContext({
     URL,
-    DupDepartmentCatalog: {
-      departments: { 12: { host: registryHost } },
-      visibleOrder: ['12']
-    },
-    DupDepartmentEngineScope: { hosts: [registryHost], accepts: url => new URL(url).hostname === registryHost },
     DupDepartmentSessionEngine: {
       ensureContainer: async name => { calls.push(name); return { id: 'target' }; },
       assignTab: async (id, container) => calls.push(['assign', id, container]),
       prepareNavigation: async url => calls.push(['prepare', url])
     },
     chrome: {
-      runtime: { getURL: path => `chrome-extension://test/${path}`, onMessage: listener, onStartup: listener, onInstalled: listener },
+      runtime: { getURL: path => `chrome-extension://test/${path}`,
+        onMessage: { addListener: callback => { onMessage = callback; } }, onStartup: listener, onInstalled: listener },
       alarms: { onAlarm: listener },
       webRequest: { onErrorOccurred: listener, onBeforeRequest: listener },
-      storage: { onChanged: listener, session: { set: async () => {} } },
+      storage: { onChanged: listener, local: { get: async key => ({ [key]: settings }) }, session: { set: async () => {} } },
       declarativeNetRequest: { getSessionRules: async () => [], updateSessionRules: async () => calls.push('allow') },
       tabs: {
         onRemoved: listener,
@@ -150,7 +148,9 @@ test('Chromium assigns the target container before the first site navigation', a
       }
     }
   });
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '../department_containers_chromium.js'), 'utf8'), chromium);
+  for (const file of ['department_containers_catalog.js', 'DepartmentContainers/engine_scope.js', 'department_containers_chromium.js']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), chromium);
+  }
   const url = registryDepartments[1].switchUrl;
   await assert.rejects(() => chromium.DupDepartmentChromium.createDepartmentTab({ url, active: false }, '11'));
   assert.deepEqual(calls, []);
@@ -167,6 +167,49 @@ test('Chromium assigns the target container before the first site navigation', a
     'Пирамида / 12', ['assign', 8, 'target'], ['prepare', url], 'allow',
     ['navigate', 8, url], ['navigate', 8, undefined]
   ]);
+
+  calls.length = 0;
+  const entry = 'chrome-extension://test/department_container_entry.html';
+  const source = 'https://81.pyramid.vostok-electra.ru/ovzid/status/all';
+  const choose = (params = {}, original = source) => new Promise(resolve => {
+    const sender = { url: entry + '#' + original, tab: { id: 8 }, frameId: 0 };
+    assert.equal(onMessage({ action: 'DEPARTMENT_CONTAINER_ENTRY', ...params }, sender, resolve), true);
+  });
+  const testHost = 'pyrtest.vostok-electra.ru';
+  const overview = await choose();
+  assert.equal(overview.success, true);
+  assert.equal(overview.bases.map(({ title }) => title).join(', '), 'Курган, Основная, ЮРИЦ, ЧЭС, НЭСКО, Тестовая');
+  const testOptions = overview.bases.at(-1).options;
+  assert.equal(testOptions.length, 32);
+  assert.ok(testOptions.every(({ id }) => overview.bases[1].options.some(option => option.id === id)));
+  assert.equal((await choose({ host: testHost, depid: '39' })).success, false);
+  assert.deepEqual(calls, []);
+  await choose({ host: testHost, depid: '12' });
+  assert.equal(calls[0], 'Пирамида Тестовая / 12');
+  assert.deepEqual(calls.at(-1), ['navigate', 8, `https://${testHost}/`]);
+  calls.length = 0;
+  await choose({ host: overview.host, depid: '81' });
+  assert.deepEqual(calls.at(-1), ['navigate', 8, source]);
+  const explicit = `https://${testHost}/login/department/6/ovzid/status/all`;
+  calls.length = 0;
+  assert.equal((await choose({}, explicit)).success, true);
+  assert.equal(calls[0], 'Пирамида Тестовая / 6');
+  assert.deepEqual(calls.at(-1), ['navigate', 8, explicit]);
+  calls.length = 0;
+  const opened = await chromium.DupDepartmentChromium.openFromPage({ depid: '6', url: explicit }, {
+    url: `https://${testHost}/`,
+    tab: { id: 8, windowId: 1 },
+    frameId: 0
+  });
+  assert.equal(opened.success, true);
+  assert.ok(calls.includes('Пирамида Тестовая / 6'));
+  assert.deepEqual(calls.at(-2), ['navigate', 8, explicit]);
+  settings = { departments: { value: { order: ['47', '12'], hidden: ['11'] } } };
+  const updated = await choose();
+  assert.deepEqual(Array.from(updated.bases[1].options.slice(0, 2), ({ id }) => id), ['47', '12']);
+  assert.equal(updated.bases[1].options.some(({ id }) => id === '11'), false);
+  assert.equal(updated.bases.at(-1).options.some(({ id }) => id === '47' || id === '11'), false);
+  assert.equal((await choose({ host: registryHost, depid: '11' })).success, false);
 });
 
 test('a container tab retries a timed-out GET once per failure and stops on a new navigation', async () => {
@@ -199,7 +242,7 @@ test('a container tab retries a timed-out GET once per failure and stops on a ne
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../department_containers_chromium.js'), 'utf8'), {
     chrome, URL,
-    DupDepartmentCatalog: { departments: {}, visibleOrder: [] },
+    DupDepartmentCatalog: { bases: { [registryHost]: 'Основная' }, departments: {}, visibleOrder: [] },
     DupDepartmentEngineScope: { hosts: [registryHost], matches: [`https://${registryHost}/*`],
       accepts: value => new URL(value).hostname === registryHost },
     DupDepartmentSessionEngine: { getTabContainer: async id => id === 8 ? 'target' : null,
