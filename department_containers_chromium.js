@@ -7,6 +7,7 @@
     if (!engine) return;
     const ENTRY_PAGE = 'department_container_entry.html';
     const ENTRY_URL = chrome.runtime.getURL(ENTRY_PAGE);
+    const LOADING_URL = ENTRY_URL + '?loading=1';
     const ENTRY_RULE_START = 19120;
     const TAB_RULE_START = 1000000000;
     const { bases, departments, visibleOrder, testDepartmentIds } = globalThis.DupDepartmentCatalog;
@@ -26,6 +27,7 @@
     }));
     const dnr = chrome.declarativeNetRequest;
     const tabKey = (id) => 'departmentContainerTab:' + id;
+    const loadingKey = (id) => 'departmentContainerLoading:' + id;
 
     function parseTarget(value) {
         return scope.accepts(value) && value.startsWith('https:') ? new URL(value) : null;
@@ -110,6 +112,11 @@
         return host === TEST_HOST ? testDepartmentIds.includes(depid) : departments[depid]?.host === host;
     }
 
+    function departmentLabel(host, depid) {
+        const { title, menuLabel, testMenuLabel } = departments[depid];
+        return (host === TEST_HOST && testMenuLabel) || menuLabel || title;
+    }
+
     async function getDepartmentSettings() {
         const stored = await chrome.storage.local.get(GLOBAL_SETTINGS_CACHE);
         return stored[GLOBAL_SETTINGS_CACHE]?.departments?.value;
@@ -129,10 +136,7 @@
             host,
             title: bases[host],
             options: ids.filter((id) => matchesDepartment(id, host))
-                .map((id) => {
-                    const { title, menuLabel, testMenuLabel } = departments[id];
-                    return { id, title: (host === TEST_HOST && testMenuLabel) || menuLabel || title };
-                })
+                .map((id) => ({ id, title: departmentLabel(host, id) }))
         }));
     }
 
@@ -193,7 +197,7 @@
         return result;
     }
 
-    async function openInTab(tabId, url, depid, internal = false) {
+    async function openInTab(tabId, url, depid, internal = false, expectedPage) {
         const key = tabKey(tabId);
         const container = await engine.ensureContainer(containerName(depid, url.hostname));
         try {
@@ -205,6 +209,12 @@
             ]);
             const failure = results.find(result => result.status === 'rejected');
             if (failure) throw failure.reason;
+            if (expectedPage) {
+                const { url: current, pendingUrl } = await chrome.tabs.get(tabId);
+                if (current !== expectedPage || (pendingUrl && pendingUrl !== expectedPage)) {
+                    throw new Error('Вкладка уже перешла на другую страницу.');
+                }
+            }
             await chrome.tabs.update(tabId, { url: url.href });
         } catch (error) {
             await Promise.allSettled([engine.assignTab(tabId, null), forgetTab(tabId)]);
@@ -223,26 +233,45 @@
             parseExplicitDepartment(url) !== data.depid) {
             throw new Error('Не удалось определить контейнер департамента.');
         }
-        return queueDepartmentTab(async () => {
-            const { windowId } = sender.tab;
-            const tab = await chrome.tabs.create({ windowId, active: false, url: 'about:blank' });
-            try {
-                await openInTab(tab.id, url, data.depid);
-                await placeDepartmentTab(windowId, tab.id, url.hostname, data.depid).catch(() => {});
-                await chrome.tabs.update(tab.id, { active: true });
-                return { success: true, tabId: tab.id };
-            } catch (error) {
-                await chrome.tabs.remove(tab.id).catch(() => {});
-                throw error;
-            }
-        });
+        const { windowId } = sender.tab;
+        const tab = await chrome.tabs.create({ windowId, active: false, url: 'about:blank' });
+        try {
+            // Сохраняем исходную ссылку в памяти сессии, в том числе для повтора после ошибки.
+            await chrome.storage.session.set({ [loadingKey(tab.id)]: { url: url.href, depid: data.depid } });
+            await chrome.tabs.update(tab.id, { url: LOADING_URL, active: true });
+            return { success: true, tabId: tab.id };
+        } catch (error) {
+            await Promise.allSettled([chrome.tabs.remove(tab.id), chrome.storage.session.remove(loadingKey(tab.id))]);
+            throw error;
+        }
     }
 
-    async function openEntryDepartment(tab, url, depid) {
+    async function navigateEntryDepartment(tab, url, depid, expectedPage) {
+        await openInTab(tab.id, url, depid, false, expectedPage);
+        await placeDepartmentTab(tab.windowId, tab.id, url.hostname, depid).catch(() => {});
+        return { success: true };
+    }
+
+    async function handleLoadingEntry(request, tab) {
+        const key = loadingKey(tab.id);
+        const pending = (await chrome.storage.session.get(key))[key];
+        const url = pending && parseTarget(pending.url);
+        if (!url || !matchesDepartment(pending.depid, url.hostname)) {
+            throw new Error('Переход устарел. Откройте департамент из меню «Пирамиды» ещё раз.');
+        }
+        if (!request.start) {
+            return { success: true, base: bases[url.hostname], title: departmentLabel(url.hostname, pending.depid) };
+        }
         return queueDepartmentTab(async () => {
-            await openInTab(tab.id, url, depid);
-            await placeDepartmentTab(tab.windowId, tab.id, url.hostname, depid).catch(() => {});
-            return { success: true };
+            if (!(await chrome.storage.session.get(key))[key]) return { success: true };
+            if (!await isEnabled()) throw new Error('Режим контейнеров департаментов отключён.');
+            const current = await chrome.tabs.get(tab.id);
+            if (current.url !== LOADING_URL || (current.pendingUrl && current.pendingUrl !== LOADING_URL)) {
+                throw new Error('Вкладка уже перешла на другую страницу.');
+            }
+            const result = await navigateEntryDepartment(tab, url, pending.depid, LOADING_URL);
+            await chrome.storage.session.remove(key).catch(() => {});
+            return result;
         });
     }
 
@@ -299,6 +328,7 @@
     }
 
     async function handleEntry(request, sender) {
+        if (sender.url === LOADING_URL) return handleLoadingEntry(request, sender.tab);
         const entry = new URL(sender.url);
         const url = parseTarget(entry.searchParams.get('u') || entry.searchParams.get('url') || entry.hash.slice(1));
         if (!url) throw new Error('Адрес «Пирамиды» не распознан.');
@@ -312,7 +342,7 @@
         const explicit = parseExplicitDepartment(url);
         if (explicit) {
             if (!matchesDepartment(explicit, url.hostname)) throw new Error('Департамент из ссылки отсутствует в списке этой базы.');
-            return openEntryDepartment(sender.tab, url, explicit);
+            return queueDepartmentTab(() => navigateEntryDepartment(sender.tab, url, explicit));
         }
         const baseOptions = await getBaseOptions();
         if (!request.depid) return { success: true, bases: baseOptions, host: url.hostname };
@@ -321,7 +351,7 @@
         // Ссылку для переключения департамента выдаёт сама целевая база после входа.
         // При переходе между базами не переносим исходный путь и его параметры.
         const destination = base.host === url.hostname ? url : new URL('https://' + base.host + '/');
-        return openEntryDepartment(sender.tab, destination, request.depid);
+        return queueDepartmentTab(() => navigateEntryDepartment(sender.tab, destination, request.depid));
     }
 
     async function checkDepartment(request, sender) {
@@ -361,6 +391,7 @@
 
     chrome.tabs.onRemoved.addListener((tabId) => {
         void forgetTab(tabId).catch(() => {});
+        void chrome.storage.session.remove(loadingKey(tabId)).catch(() => {});
     });
     chrome.storage.onChanged.addListener((changes, area) => {
         if (area === 'local' && changes[SETTING]) refreshEntryRule();

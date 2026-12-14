@@ -2,20 +2,56 @@
 
 const departments = document.querySelector('#departments');
 const statusMessage = document.querySelector('#status');
-const heading = document.querySelector('h1');
+const chooser = document.querySelector('main');
+const transition = document.querySelector('#transition');
+const transitionTitle = document.querySelector('#transition-title');
+const transitionIcon = document.querySelector('#transition-icon');
+const transitionError = document.querySelector('#transition-error');
+const transitionActions = document.querySelector('#transition-actions');
+const retryButton = document.querySelector('#transition-retry');
+const backButton = document.querySelector('#transition-back');
+const isLoadingPage = new URLSearchParams(location.search).get('loading') === '1';
 const GLOBAL_SETTINGS_CACHE = 'dup_global_settings_cache_v1';
 let refreshVersion = 0;
-let refreshPending = false;
+let returnFocus;
 
-async function openDepartment(host, depid) {
+async function requestEntry(data) {
+    const response = await chrome.runtime.sendMessage({ action: 'DEPARTMENT_CONTAINER_ENTRY', ...data });
+    if (!response?.success) throw new Error(response?.error || 'Служба контейнеров недоступна.');
+    return response;
+}
+
+function showTransition(base = '', title = '') {
+    chooser.hidden = true;
+    transition.hidden = false;
+    transitionIcon.className = 'transition-spinner';
+    transitionIcon.textContent = '';
+    transitionTitle.textContent = 'Открываем «Пирамиду»…';
+    document.title = transitionTitle.textContent;
+    document.querySelector('#transition-base').textContent = base ? 'База «' + base + '»' : '';
+    document.querySelector('#transition-name').textContent = title;
+    transitionError.hidden = true;
+    transitionActions.hidden = true;
+}
+
+function showError(error, retry) {
+    transitionIcon.className = 'transition-error-icon';
+    transitionIcon.textContent = '!';
+    transitionTitle.textContent = 'Не удалось открыть «Пирамиду»';
+    document.title = transitionTitle.textContent;
+    transitionError.textContent = error.message;
+    transitionError.hidden = false;
+    transitionActions.hidden = false;
+    retryButton.onclick = retry;
+    retryButton.focus();
+}
+
+async function runTransition(base, title, data) {
+    showTransition(base, title);
     try {
-        const response = await chrome.runtime.sendMessage({ action: 'DEPARTMENT_CONTAINER_ENTRY', host, depid });
-        if (!response?.success) throw new Error(response?.error || 'Служба контейнеров недоступна.');
-        return response;
+        await requestEntry(data);
     } catch (error) {
-        heading.textContent = 'Не удалось открыть «Пирамиду»';
-        statusMessage.textContent = error.message;
-        return null;
+        showError(error, () => void runTransition(base, title, data));
     }
 }
 
@@ -43,6 +79,7 @@ function renderBases(response) {
             button.type = 'button';
             button.dataset.host = host;
             button.dataset.depid = id;
+            button.dataset.base = label.textContent;
             button.textContent = title;
             buttons.appendChild(button);
             if (current && !activeButton) activeButton = button;
@@ -60,38 +97,44 @@ function renderBases(response) {
     const initial = departments.hidden;
     departments.replaceChildren(columns);
     departments.hidden = false;
-    heading.textContent = 'Выберите департамент';
     statusMessage.textContent = '';
     (restoredFocus || (initial || previouslyFocused?.depid ? activeButton : null))?.focus({ preventScroll: true });
 }
 
 async function refreshBases() {
-    if (departments.inert) {
-        refreshPending = true;
-        return;
-    }
+    if (chooser.hidden || isLoadingPage) return;
     const version = ++refreshVersion;
-    const response = await openDepartment();
-    if (version !== refreshVersion || departments.inert) return;
-    if (response?.bases) renderBases(response);
-    else if (response?.success) heading.textContent = 'Открываем «Пирамиду»';
-}
-
-departments.addEventListener('click', async (event) => {
-    const button = event.target.closest('button');
-    if (!button || departments.inert) return;
-    departments.inert = true;
-    statusMessage.textContent = 'Подготавливаем вкладку…';
-    const result = await openDepartment(button.dataset.host, button.dataset.depid);
-    if (!result) {
-        departments.inert = false;
-        button.focus({ preventScroll: true });
-        if (refreshPending) {
-            refreshPending = false;
-            void refreshBases();
+    try {
+        const response = await requestEntry();
+        if (version !== refreshVersion || chooser.hidden) return;
+        if (response.bases) renderBases(response);
+        else showTransition();
+    } catch (error) {
+        if (version === refreshVersion && !chooser.hidden && departments.hidden) {
+            showTransition();
+            showError(error, () => returnToChooser());
         }
     }
+}
+
+function returnToChooser() {
+    chooser.hidden = false;
+    transition.hidden = true;
+    document.title = 'Департаменты «Пирамиды»';
+    returnFocus?.focus({ preventScroll: true });
+    void refreshBases();
+}
+
+departments.addEventListener('click', (event) => {
+    const button = event.target.closest('button');
+    if (!button || chooser.hidden) return;
+    returnFocus = button;
+    const { base, host, depid } = button.dataset;
+    void runTransition(base, button.textContent, { host, depid });
 });
+
+backButton.hidden = isLoadingPage;
+backButton.addEventListener('click', returnToChooser);
 
 chrome.storage.onChanged.addListener((changes, area) => {
     const change = changes[GLOBAL_SETTINGS_CACHE];
@@ -104,7 +147,21 @@ function pullSettings() {
     void chrome.runtime.sendMessage({ action: 'DUP_GLOBAL_SETTINGS_PULL' }).catch(() => {});
 }
 
-void refreshBases();
-pullSettings();
-window.addEventListener('focus', pullSettings);
-window.setInterval(pullSettings, 45000);
+async function startLoadingPage() {
+    showTransition();
+    try {
+        const { base, title } = await requestEntry();
+        await runTransition(base, title, { start: true });
+    } catch (error) {
+        showError(error, () => void startLoadingPage());
+    }
+}
+
+if (isLoadingPage) {
+    void startLoadingPage();
+} else {
+    void refreshBases();
+    pullSettings();
+    window.addEventListener('focus', pullSettings);
+    window.setInterval(pullSettings, 45000);
+}

@@ -128,13 +128,20 @@ test('Chromium assigns the target container before the first site navigation', a
   const strip = [];
   const assigned = new Map();
   const containers = new Map();
+  const session = {};
   const listener = { addListener() {} };
   let onMessage;
   let settings;
+  let containerError;
+  let currentUrl;
   const chromium = vm.createContext({
     URL,
     DupDepartmentSessionEngine: {
-      ensureContainer: async name => { calls.push(name); return { id: 'target' }; },
+      ensureContainer: async name => {
+        if (containerError) throw containerError;
+        calls.push(name);
+        return { id: 'target' };
+      },
       assignTab: async (id, container) => calls.push(['assign', id, container]),
       listTabs: async () => Array.from(assigned, ([tabId, containerId]) => ({ tabId, containerId })),
       listContainers: async () => Array.from(containers, ([id, name]) => ({ id, name })),
@@ -146,7 +153,11 @@ test('Chromium assigns the target container before the first site navigation', a
         onMessage: { addListener: callback => { onMessage = callback; } }, onStartup: listener, onInstalled: listener },
       alarms: { onAlarm: listener },
       webRequest: { onErrorOccurred: listener, onBeforeRequest: listener },
-      storage: { onChanged: listener, local: { get: async key => ({ [key]: settings }) }, session: { set: async () => {} } },
+      storage: { onChanged: listener, local: { get: async key => ({ [key]: settings }) }, session: {
+        get: async key => ({ [key]: session[key] }),
+        set: async patch => { Object.assign(session, patch); },
+        remove: async key => { delete session[key]; }
+      } },
       declarativeNetRequest: { getSessionRules: async () => [], updateSessionRules: async () => calls.push('allow') },
       tabGroups: { move: async (id, { index }) => positions.push({ group: id, index }) },
       tabs: {
@@ -154,7 +165,11 @@ test('Chromium assigns the target container before the first site navigation', a
         query: async ({ pinned }) => strip.filter(tab => tab.pinned === pinned),
         create: async props => { calls.push(['create', props.url]); return { id: 8 }; },
         move: async (id, { index }) => positions.push({ id, index }),
-        update: async (id, props) => calls.push(['navigate', id, props.url])
+        get: async () => ({ url: currentUrl }),
+        update: async (id, props) => {
+          if (props.url) currentUrl = props.url;
+          calls.push(['navigate', id, props.url]);
+        }
       }
     }
   });
@@ -181,10 +196,13 @@ test('Chromium assigns the target container before the first site navigation', a
   calls.length = 0;
   const entry = 'chrome-extension://test/department_container_entry.html';
   const source = 'https://81.pyramid.vostok-electra.ru/ovzid/status/all';
-  const choose = (params = {}, original = source) => new Promise(resolve => {
-    const sender = { url: entry + '#' + original, tab: { id: 8, windowId: 1, groupId: -1 }, frameId: 0 };
+  const entryMessage = (page, params) => new Promise(resolve => {
+    const sender = { url: page, tab: { id: 8, windowId: 1, groupId: -1 }, frameId: 0 };
     assert.equal(onMessage({ action: 'DEPARTMENT_CONTAINER_ENTRY', ...params }, sender, resolve), true);
   });
+  const choose = (params = {}, original = source) => entryMessage(entry + '#' + original, params);
+  const loadingUrl = entry + '?loading=1';
+  const loadDepartment = (params = {}) => entryMessage(loadingUrl, params);
   const testHost = 'pyrtest.vostok-electra.ru';
   const overview = await choose();
   assert.equal(overview.success, true);
@@ -212,8 +230,18 @@ test('Chromium assigns the target container before the first site navigation', a
     frameId: 0
   });
   assert.equal(opened.success, true);
+  assert.deepEqual(calls, [['create', 'about:blank'], ['navigate', 8, loadingUrl]]);
+  const loading = await loadDepartment();
+  assert.equal(loading.base, 'Тестовая');
+  assert.match(loading.title, /Ноябрьск/);
+  containerError = new Error('Контейнер временно недоступен');
+  assert.equal((await loadDepartment({ start: true })).error, containerError.message);
+  assert.equal(currentUrl, loadingUrl);
+  containerError = null;
+  assert.equal((await loadDepartment({ start: true })).success, true);
   assert.ok(calls.includes('Пирамида Тестовая / 6'));
-  assert.deepEqual(calls.at(-2), ['navigate', 8, explicit]);
+  assert.deepEqual(calls.at(-1), ['navigate', 8, explicit]);
+  assert.equal((await loadDepartment()).success, false);
   settings = { departments: { value: { order: ['47', '12'], hidden: ['11'] } } };
   const updated = await choose();
   assert.deepEqual(Array.from(updated.bases[1].options.slice(0, 2), ({ id }) => id), ['47', '12']);
@@ -222,9 +250,12 @@ test('Chromium assigns the target container before the first site navigation', a
   assert.equal((await choose({ host: registryHost, depid: '11' })).success, false);
 
   const kurganHost = 'kgn.pyramid.vostok-electra.ru';
-  const open = (host, depid) => chromium.DupDepartmentChromium.openFromPage({
-    depid, url: `https://${host}/login/department/${depid}/ovzid/status/all`
-  }, { url, tab: { id: 10, windowId: 1 }, frameId: 0 });
+  const open = async (host, depid) => {
+    await chromium.DupDepartmentChromium.openFromPage({
+      depid, url: `https://${host}/login/department/${depid}/ovzid/status/all`
+    }, { url, tab: { id: 10, windowId: 1 }, frameId: 0 });
+    assert.equal((await loadDepartment({ start: true })).success, true);
+  };
   strip.push(
     { id: 1, index: 0, groupId: -1, pinned: true },
     { id: 10, index: 1, groupId: -1, pinned: false },

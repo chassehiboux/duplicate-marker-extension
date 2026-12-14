@@ -13,5 +13,22 @@
     <div id="departments" aria-label="Департаменты" role="group" hidden></div>
     <p id="status" role="status">Подготавливаем вкладку…</p>
   </main>
+  <section id="transition" aria-labelledby="transition-title" hidden>
+    <div class="transition-message">
+      <div id="transition-icon" class="transition-spinner" aria-hidden="true"></div>
+      <div role="status">
+        <h1 id="transition-title">Открываем «Пирамиду»…</h1>
+        <p id="transition-department" class="transition-department">
+          <span id="transition-base"></span>
+          <span id="transition-name"></span>
+        </p>
+        <p id="transition-error" hidden></p>
+      </div>
+      <div id="transition-actions" hidden>
+        <button id="transition-retry" type="button">Повторить</button>
+        <button id="transition-back" type="button" hidden>К списку</button>
+      </div>
+    </div>
+  </section>
 </body>
 </html>
