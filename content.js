@@ -16437,7 +16437,7 @@
       link.href = departmentContainerEntryUrl;
       link.target = '_blank';
       link.rel = 'noopener';
-      link.title = 'Открыть департаменты «Пирамиды» в новой вкладке';
+      link.title = 'Открыть меню выбора департаментов «ПК Пирамида» в новой вкладке';
       link.setAttribute('aria-label', link.title);
       const icon = document.createElement('i');
       icon.className = 'fa fa-external-link';

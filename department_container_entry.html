@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Департаменты «Пирамиды»</title>
+  <title>Меню выбора департаментов «ПК Пирамида»</title>
   <link rel="stylesheet" href="DepartmentContainers/entry.css">
   <script src="DepartmentContainers/entry.js" defer></script>
 </head>
 <body>
   <main>
-    <h1>Выберите департамент</h1>
+    <h1>Меню выбора департаментов «ПК Пирамида»</h1>
     <div id="departments" aria-label="Департаменты" role="group" hidden></div>
     <p id="status" role="status">Подготавливаем вкладку…</p>
   </main>
@@ -17,11 +17,8 @@
     <div class="transition-message">
       <div id="transition-icon" class="transition-spinner" aria-hidden="true"></div>
       <div role="status">
-        <h1 id="transition-title">Открываем «Пирамиду»…</h1>
-        <p id="transition-department" class="transition-department">
-          <span id="transition-base"></span>
-          <span id="transition-name"></span>
-        </p>
+        <h1 id="transition-title">Открываем департамент…</h1>
+        <p id="transition-base" hidden></p>
         <p id="transition-error" hidden></p>
       </div>
       <div id="transition-actions" hidden>

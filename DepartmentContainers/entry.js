@@ -3,8 +3,10 @@
 const departments = document.querySelector('#departments');
 const statusMessage = document.querySelector('#status');
 const chooser = document.querySelector('main');
+const chooserTitle = document.title;
 const transition = document.querySelector('#transition');
 const transitionTitle = document.querySelector('#transition-title');
+const transitionBase = document.querySelector('#transition-base');
 const transitionIcon = document.querySelector('#transition-icon');
 const transitionError = document.querySelector('#transition-error');
 const transitionActions = document.querySelector('#transition-actions');
@@ -26,10 +28,10 @@ function showTransition(base = '', title = '') {
     transition.hidden = false;
     transitionIcon.className = 'transition-spinner';
     transitionIcon.textContent = '';
-    transitionTitle.textContent = 'Открываем «Пирамиду»…';
+    transitionTitle.textContent = title ? `Открываем департамент «${title}»…` : 'Открываем департамент…';
     document.title = transitionTitle.textContent;
-    document.querySelector('#transition-base').textContent = base ? 'База «' + base + '»' : '';
-    document.querySelector('#transition-name').textContent = title;
+    transitionBase.textContent = base ? `База «${base}»` : '';
+    transitionBase.hidden = !base;
     transitionError.hidden = true;
     transitionActions.hidden = true;
 }
@@ -120,7 +122,7 @@ async function refreshBases() {
 function returnToChooser() {
     chooser.hidden = false;
     transition.hidden = true;
-    document.title = 'Департаменты «Пирамиды»';
+    document.title = chooserTitle;
     returnFocus?.focus({ preventScroll: true });
     void refreshBases();
 }
