@@ -3443,7 +3443,11 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
         case 'DEPARTMENT_CONTAINER_GET_SUPPORT': {
             const chromium = globalThis.DupDepartmentChromium;
-            sendResponse({ success: true, supported: isDepartmentContainerSupported() || Boolean(chromium) });
+            sendResponse({
+                success: true,
+                supported: isDepartmentContainerSupported() || Boolean(chromium),
+                entryUrl: chromium?.getEntryPageUrl(sender.url) ?? null
+            });
             return false;
         }
 

@@ -496,7 +496,7 @@
   // --- 3. ИНТЕРФЕЙС (КНОПКА И МОДАЛКА) ---
 
   function createUI() {
-    // 1. Ищем место для кнопки (после .LogoutLink)
+    // Ищем кнопку выхода в шапке сайта.
     const logoutLink = document.querySelector('.LogoutLink');
     if (!logoutLink) {
         // Если кнопки выхода нет (еще не загрузилась), попробуем позже
@@ -514,8 +514,7 @@
     btn.title = 'Настройка столбцов';
     btn.innerHTML = '<i class="fa fa-columns fa-1x" aria-hidden="true"></i>'; // Иконка колонок
     
-    // Вставляем после кнопки выхода
-    logoutLink.parentNode.insertBefore(btn, logoutLink.nextSibling);
+    logoutLink.before(btn);
 
     // Создаем Модалку (скрытую)
     const modalOverlay = document.createElement('div');

@@ -96,6 +96,7 @@
   const SLOWSEARCH_JUMP_BUTTON_TEXT = 'Перейти в ОВЗИД (status/all)';
   const SLOWSEARCH_JUMP_MARK_ATTR = 'data-dup-slowsearch-jump';
   const SLOWSEARCH_CITIES_TOGGLE_SELECTOR = 'button.btn-cities.dropdown-toggle';
+  const DEPARTMENT_ENTRY_LINK_ID = 'dup-department-entry-link';
   const SLOWSEARCH_CITIES_LINK_SELECTOR = 'a.department-switch';
   const DEPARTMENT_DROPDOWN_STATE_STORAGE_KEY = 'dup_show_hidden_departments';
   const DEPARTMENT_DROPDOWN_SEARCH_INPUT_SELECTOR = 'input#search-department-field';
@@ -440,10 +441,11 @@
       key: 'departmentDropdownFilter',
       storageKey: 'dup_ui_show_department_dropdown_filter',
       label: 'Фильтр depid',
-      description: 'Скрытие лишних департаментов и переключатель их показа в dropdown.',
+      description: 'Фильтр списка департаментов, переключатель скрытых и кнопка открытия всех баз.',
       hideClass: 'dup-ui-hide-department-dropdown-filter',
       hideCss: `
-        html.dup-ui-hide-department-dropdown-filter .${DEPARTMENT_DROPDOWN_TOGGLE_ROW_CLASS} {
+        html.dup-ui-hide-department-dropdown-filter .${DEPARTMENT_DROPDOWN_TOGGLE_ROW_CLASS},
+        html.dup-ui-hide-department-dropdown-filter #${DEPARTMENT_ENTRY_LINK_ID} {
           display: none !important;
         }
       `
@@ -655,6 +657,7 @@
   let departmentDropdownInteractionLockUntilMs = 0;
   let departmentContainerModeEnabled = true;
   let departmentContainersSupported = false;
+  let departmentContainerEntryUrl = null;
   let originalDepartmentPageTitle;
   let departmentGridTabTitle;
   let departmentContainerStatePending = false;
@@ -10705,6 +10708,8 @@
   async function refreshDepartmentContainersSupport() {
     const response = await sendRuntimeMessage({ action: 'DEPARTMENT_CONTAINER_GET_SUPPORT' });
     departmentContainersSupported = !!(response && response.success === true && response.supported === true);
+    departmentContainerEntryUrl = response?.entryUrl || null;
+    syncDepartmentEntryLink();
     return departmentContainersSupported;
   }
 
@@ -11008,6 +11013,7 @@
       html.${SCREENSHOT_MODE_CLASS} .dup-global-settings-dialog,
       html.${SCREENSHOT_MODE_CLASS} .dup-global-settings-dialog::backdrop,
       html.${SCREENSHOT_MODE_CLASS} .${DEPARTMENT_DROPDOWN_TOGGLE_ROW_CLASS},
+      html.${SCREENSHOT_MODE_CLASS} #${DEPARTMENT_ENTRY_LINK_ID},
       html.${SCREENSHOT_MODE_CLASS} .${STAGE_JUMP_BUTTON_CLASS},
       html.${SCREENSHOT_MODE_CLASS} .${STAGE_JUMP_MENU_CLASS},
       html.${SCREENSHOT_MODE_CLASS} [${STAGE_JUMP_BUTTON_MARK_ATTR}="1"],
@@ -15145,6 +15151,7 @@
 
       if (key === DEPARTMENT_CONTAINER_MODE_STORAGE_KEY) {
         departmentContainerModeEnabled = changes[key].newValue !== false;
+        syncDepartmentEntryLink();
         scheduleDepartmentContainerTitleSync();
       }
 
@@ -15912,6 +15919,27 @@
     style.id = DEPARTMENT_DROPDOWN_TOGGLE_STYLE_ID;
     style.textContent = `
       .dup-department-settings-button { margin-left: 6px; border: 0; background: transparent; padding: 2px 6px; }
+      #${DEPARTMENT_ENTRY_LINK_ID} {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 28px;
+        min-height: 28px;
+        margin-inline-start: .5em;
+        background: #187447;
+        border-color: #125a37;
+        color: #fff;
+        vertical-align: middle;
+      }
+      #${DEPARTMENT_ENTRY_LINK_ID}:hover,
+      #${DEPARTMENT_ENTRY_LINK_ID}:focus-visible {
+        background: #125a37;
+        color: #fff;
+      }
+      #${DEPARTMENT_ENTRY_LINK_ID}:focus-visible {
+        outline: 2px solid currentColor;
+        outline-offset: -4px;
+      }
       .dup-global-settings-dialog {
         width: min(520px, calc(100vw - 32px)); max-height: 85vh; padding: 20px;
         border: 1px solid #cbd5e1; border-radius: 8px; color: #1e293b; background: #fff;
@@ -16391,11 +16419,40 @@
     departmentsMenu.classList.toggle(DEPARTMENT_DROPDOWN_SHOW_HIDDEN_CLASS, departmentDropdownShowHidden);
   }
 
+  function syncDepartmentEntryLink() {
+    let link = document.getElementById(DEPARTMENT_ENTRY_LINK_ID);
+    const dropdown = document.querySelector(SLOWSEARCH_CITIES_TOGGLE_SELECTOR);
+    const logout = document.querySelector('.LogoutLink');
+    if (!departmentContainerModeEnabled || !departmentContainerEntryUrl || !dropdown || !logout) {
+      link?.remove();
+      return;
+    }
+
+    const columnManager = document.getElementById('jqgrid-manager-btn');
+    const anchor = (columnManager?.parentElement === logout.parentElement) ? columnManager : logout;
+    if (!link) {
+      link = document.createElement('a');
+      link.id = DEPARTMENT_ENTRY_LINK_ID;
+      link.className = 'btn btn-sm';
+      link.href = departmentContainerEntryUrl;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      link.title = 'Открыть департаменты «Пирамиды» в новой вкладке';
+      link.setAttribute('aria-label', link.title);
+      const icon = document.createElement('i');
+      icon.className = 'fa fa-external-link';
+      icon.setAttribute('aria-hidden', 'true');
+      link.appendChild(icon);
+    }
+    if (link.nextElementSibling !== anchor) anchor.before(link);
+  }
+
   function syncDepartmentDropdownVisibility() {
     if (!isPyramidExtensionPage()) return;
     if (isDepartmentDropdownInteractionLocked()) return;
 
     ensureDepartmentDropdownToggleStyle();
+    syncDepartmentEntryLink();
     const dropdownContents = getDepartmentDropdownContents();
     dropdownContents.forEach((dropdownContent) => {
       if (isDepartmentDropdownFilterEnabled()) {

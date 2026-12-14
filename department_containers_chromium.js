@@ -35,6 +35,11 @@
         return url.pathname.match(/^\/login\/department\/(\d+)(?:\/|$)/i)?.[1];
     }
 
+    function getEntryPageUrl(value) {
+        const url = parseTarget(value);
+        return url ? ENTRY_URL + '#' + url.origin + '/' : null;
+    }
+
     async function isEnabled() {
         const settings = await chrome.storage.local.get(SETTING);
         return settings[SETTING] !== false;
@@ -433,6 +438,6 @@
 
     globalThis.DupDepartmentChromium = Object.freeze({
         openFromPage, createInternalTab, updateInternalTab, restoreTabAllowances,
-        usesDepartmentContainers, createDepartmentTab
+        usesDepartmentContainers, createDepartmentTab, getEntryPageUrl
     });
 })();

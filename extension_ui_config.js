@@ -49,7 +49,7 @@
             reestrDzPrincipalAutofill: null,
             // Блок "Проверка карточек ИД", навигация, действия и поле ТМ в служебной информации.
             idCardCheckTools: null,
-            // Фильтр depid и переключатель показа скрытых департаментов.
+            // Фильтр depid, переключатель скрытых департаментов и кнопка открытия всех баз.
             departmentDropdownFilter: null,
             // Кнопка группировки записей ФССП.
             fsspGroupingToggle: null,
