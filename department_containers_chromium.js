@@ -12,6 +12,10 @@
     const TAB_RULE_START = 1000000000;
     const { bases, departments, visibleOrder, testDepartmentIds } = globalThis.DupDepartmentCatalog;
     const TEST_HOST = 'pyrtest.vostok-electra.ru';
+    const SSO_ORIGIN = 'https://pyramid.vostok-electra.ru';
+    const SSO_PATH = '/login/pyrsso';
+    const SSO_REDIRECT_PATH = SSO_PATH + '/redirect';
+    const SSO_WAIT_MS = 25000;
     const scope = globalThis.DupDepartmentEngineScope;
     const { hosts } = scope;
     const entryRules = hosts.map((host, index) => ({
@@ -247,9 +251,129 @@
     }
 
     async function navigateEntryDepartment(tab, url, depid, expectedPage) {
-        await openInTab(tab.id, url, depid, false, expectedPage);
-        await placeDepartmentTab(tab.windowId, tab.id, url.hostname, depid).catch(() => {});
-        return { success: true };
+        if (url.origin === SSO_ORIGIN && expectedPage) {
+            return startPyramidSignIn(tab, url, depid, expectedPage);
+        }
+        return queueDepartmentTab(async () => {
+            await openInTab(tab.id, url, depid, false, expectedPage);
+            await placeDepartmentTab(tab.windowId, tab.id, url.hostname, depid).catch(() => {});
+            return { success: true };
+        });
+    }
+
+    function submitPyramidSignIn(loginUrl, redirectPath) {
+        if (location.origin + location.pathname !== loginUrl) return false;
+        const buttons = Array.from(document.querySelectorAll('button[type="submit"]')).filter((button) => {
+            const form = button.form;
+            if (!form || button.disabled || button.textContent.trim() !== 'Войти' || !button.getClientRects().length) return false;
+            if (form.method !== 'get' || (form.target && form.target.toLowerCase() !== '_self') || button.hasAttribute('formaction') ||
+                button.hasAttribute('formmethod') || button.hasAttribute('formtarget') ||
+                form.querySelector('input[type="password"], input[type="email"], input[autocomplete="one-time-code"]')) return false;
+            const action = new URL(form.action);
+            return action.origin === location.origin && action.pathname === redirectPath;
+        });
+        if (buttons.length !== 1) return false;
+        buttons[0].click();
+        return true;
+    }
+
+    function waitForPyramidSignIn(tabId, foregroundId) {
+        let submitted = false;
+        let settled = false;
+        let complete;
+        let fail;
+        const result = new Promise((resolve, reject) => {
+            complete = resolve;
+            fail = reject;
+        });
+        // The first navigation can fail before the caller starts awaiting the result.
+        void result.catch(() => {});
+        let visits = Promise.resolve();
+        const timer = setTimeout(() => finish(), SSO_WAIT_MS);
+
+        function finish(error) {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            chrome.tabs.onUpdated.removeListener(onUpdated);
+            chrome.tabs.onRemoved.removeListener(onRemoved);
+            chrome.webNavigation.onErrorOccurred.removeListener(onError);
+            if (error) fail(error);
+            else complete();
+        }
+
+        async function onComplete(tab) {
+            if (settled || tab.pendingUrl || tab.url === 'about:blank') return;
+            const current = new URL(tab.url);
+            if (current.origin !== SSO_ORIGIN) {
+                finish();
+                return;
+            }
+            if (current.pathname === SSO_REDIRECT_PATH) return;
+            if (current.pathname !== SSO_PATH || submitted) {
+                finish();
+                return;
+            }
+
+            submitted = true;
+            const [submission] = await chrome.scripting.executeScript({
+                target: { tabId },
+                func: submitPyramidSignIn,
+                args: [SSO_ORIGIN + SSO_PATH, SSO_REDIRECT_PATH]
+            });
+            if (!submission?.result) finish();
+        }
+
+        function onUpdated(id, change, tab) {
+            if (id !== tabId || change.status !== 'complete') return;
+            visits = visits.then(() => onComplete(tab)).catch(() => finish());
+        }
+
+        function onRemoved(id) {
+            if (id === tabId || id === foregroundId) finish(new Error('Вкладка входа была закрыта.'));
+        }
+
+        function onError({ tabId: id, frameId, error }) {
+            if (id === tabId && frameId === 0 && error !== 'net::ERR_ABORTED') {
+                finish(new Error('Не удалось загрузить страницу «Пирамиды».'));
+            }
+        }
+
+        chrome.tabs.onUpdated.addListener(onUpdated);
+        chrome.tabs.onRemoved.addListener(onRemoved);
+        chrome.webNavigation.onErrorOccurred.addListener(onError);
+        return { result, stop: finish };
+    }
+
+    const signInOperations = new Map();
+    function startPyramidSignIn(tab, url, depid, expectedPage) {
+        const existing = signInOperations.get(tab.id);
+        if (existing) return existing;
+        const attempt = navigateThroughSso(tab, url, depid, expectedPage).finally(() => signInOperations.delete(tab.id));
+        signInOperations.set(tab.id, attempt);
+        return attempt;
+    }
+
+    async function navigateThroughSso(foreground, url, depid, expectedPage) {
+        const backgroundTab = await chrome.tabs.create({ windowId: foreground.windowId, active: false, url: 'about:blank' });
+        const login = waitForPyramidSignIn(backgroundTab.id, foreground.id);
+        try {
+            await openInTab(backgroundTab.id, url, depid);
+            await login.result;
+            await queueDepartmentTab(() => placeDepartmentTab(foreground.windowId, backgroundTab.id, url.hostname, depid)).catch(() => {});
+            const current = await chrome.tabs.get(foreground.id);
+            if (current.url !== expectedPage || current.pendingUrl) {
+                throw new Error('Вкладка уже перешла на другую страницу.');
+            }
+            if (current.active) await chrome.tabs.update(backgroundTab.id, { active: true });
+            await chrome.tabs.remove(foreground.id);
+            return { success: true };
+        } catch (error) {
+            await chrome.tabs.remove(backgroundTab.id).catch(() => {});
+            throw error;
+        } finally {
+            login.stop();
+        }
     }
 
     async function handleLoadingEntry(request, tab) {
@@ -262,17 +386,14 @@
         if (!request.start) {
             return { success: true, base: bases[url.hostname], title: departmentLabel(url.hostname, pending.depid) };
         }
-        return queueDepartmentTab(async () => {
-            if (!(await chrome.storage.session.get(key))[key]) return { success: true };
-            if (!await isEnabled()) throw new Error('Режим контейнеров департаментов отключён.');
-            const current = await chrome.tabs.get(tab.id);
-            if (current.url !== LOADING_URL || (current.pendingUrl && current.pendingUrl !== LOADING_URL)) {
-                throw new Error('Вкладка уже перешла на другую страницу.');
-            }
-            const result = await navigateEntryDepartment(tab, url, pending.depid, LOADING_URL);
-            await chrome.storage.session.remove(key).catch(() => {});
-            return result;
-        });
+        if (!await isEnabled()) throw new Error('Режим контейнеров департаментов отключён.');
+        const current = await chrome.tabs.get(tab.id);
+        if (current.url !== LOADING_URL || (current.pendingUrl && current.pendingUrl !== LOADING_URL)) {
+            throw new Error('Вкладка уже перешла на другую страницу.');
+        }
+        const result = await navigateEntryDepartment(tab, url, pending.depid, LOADING_URL);
+        await chrome.storage.session.remove(key).catch(() => {});
+        return result;
     }
 
     async function updateInternalTab(tabId, properties, openerTabId) {
@@ -342,7 +463,7 @@
         const explicit = parseExplicitDepartment(url);
         if (explicit) {
             if (!matchesDepartment(explicit, url.hostname)) throw new Error('Департамент из ссылки отсутствует в списке этой базы.');
-            return queueDepartmentTab(() => navigateEntryDepartment(sender.tab, url, explicit));
+            return navigateEntryDepartment(sender.tab, url, explicit, sender.url);
         }
         const baseOptions = await getBaseOptions();
         if (!request.depid) return { success: true, bases: baseOptions, host: url.hostname };
@@ -351,7 +472,7 @@
         // Ссылку для переключения департамента выдаёт сама целевая база после входа.
         // При переходе между базами не переносим исходный путь и его параметры.
         const destination = base.host === url.hostname ? url : new URL('https://' + base.host + '/');
-        return queueDepartmentTab(() => navigateEntryDepartment(sender.tab, destination, request.depid));
+        return navigateEntryDepartment(sender.tab, destination, request.depid, sender.url);
     }
 
     async function checkDepartment(request, sender) {

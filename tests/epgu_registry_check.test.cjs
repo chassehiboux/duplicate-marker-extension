@@ -130,12 +130,27 @@ test('Chromium assigns the target container before the first site navigation', a
   const containers = new Map();
   const session = {};
   const listener = { addListener() {} };
+  const updatedListeners = new Set();
+  const tabEvents = (listeners = new Set()) => ({
+    addListener: callback => listeners.add(callback),
+    removeListener: callback => listeners.delete(callback)
+  });
+  const destinations = new Map();
+  const signInCalls = [];
+  const closedTabs = [];
+  const publishComplete = (id, url) => {
+    destinations.set(id, url);
+    for (const callback of updatedListeners) callback(id, { status: 'complete' }, { url });
+  };
   let onMessage;
   let settings;
   let containerError;
   let currentUrl;
+  let newTabId = 8;
   const chromium = vm.createContext({
     URL,
+    setTimeout,
+    clearTimeout,
     DupDepartmentSessionEngine: {
       ensureContainer: async name => {
         if (containerError) throw containerError;
@@ -153,6 +168,12 @@ test('Chromium assigns the target container before the first site navigation', a
         onMessage: { addListener: callback => { onMessage = callback; } }, onStartup: listener, onInstalled: listener },
       alarms: { onAlarm: listener },
       webRequest: { onErrorOccurred: listener, onBeforeRequest: listener },
+      webNavigation: { onErrorOccurred: tabEvents() },
+      scripting: { executeScript: async ({ target, args }) => {
+        signInCalls.push({ tabId: target.tabId, args });
+        publishComplete(target.tabId, 'https://pyramid.vostok-electra.ru/ovzid/status/all');
+        return [{ result: true }];
+      } },
       storage: { onChanged: listener, local: { get: async key => ({ [key]: settings }) }, session: {
         get: async key => ({ [key]: session[key] }),
         set: async patch => { Object.assign(session, patch); },
@@ -161,13 +182,20 @@ test('Chromium assigns the target container before the first site navigation', a
       declarativeNetRequest: { getSessionRules: async () => [], updateSessionRules: async () => calls.push('allow') },
       tabGroups: { move: async (id, { index }) => positions.push({ group: id, index }) },
       tabs: {
-        onRemoved: listener,
+        onRemoved: tabEvents(),
+        onUpdated: tabEvents(updatedListeners),
         query: async ({ pinned }) => strip.filter(tab => tab.pinned === pinned),
-        create: async props => { calls.push(['create', props.url]); return { id: 8 }; },
+        create: async props => { calls.push(['create', props.url]); return { id: newTabId }; },
         move: async (id, { index }) => positions.push({ id, index }),
-        get: async () => ({ url: currentUrl }),
+        get: async id => ({ url: id === 8 ? currentUrl : destinations.get(id) }),
+        remove: async id => { closedTabs.push(id); },
         update: async (id, props) => {
-          if (props.url) currentUrl = props.url;
+          if (props.url && id === 8) currentUrl = props.url;
+          if (props.url && id !== 8) {
+            const landedUrl = props.url.includes('/department/47/')
+              ? 'https://pyramid.vostok-electra.ru/login/pyrsso' : props.url;
+            publishComplete(id, landedUrl);
+          }
           calls.push(['navigate', id, props.url]);
         }
       }
@@ -197,6 +225,7 @@ test('Chromium assigns the target container before the first site navigation', a
   const entry = 'chrome-extension://test/department_container_entry.html';
   const source = 'https://81.pyramid.vostok-electra.ru/ovzid/status/all';
   const entryMessage = (page, params) => new Promise(resolve => {
+    currentUrl = page;
     const sender = { url: page, tab: { id: 8, windowId: 1, groupId: -1 }, frameId: 0 };
     assert.equal(onMessage({ action: 'DEPARTMENT_CONTAINER_ENTRY', ...params }, sender, resolve), true);
   });
@@ -254,7 +283,16 @@ test('Chromium assigns the target container before the first site navigation', a
     await chromium.DupDepartmentChromium.openFromPage({
       depid, url: `https://${host}/login/department/${depid}/ovzid/status/all`
     }, { url, tab: { id: 10, windowId: 1 }, frameId: 0 });
-    assert.equal((await loadDepartment({ start: true })).success, true);
+    if (host === registryHost) {
+      newTabId = 108;
+      strip.at(-1).id = newTabId;
+    }
+    try {
+      assert.equal((await loadDepartment({ start: true })).success, true);
+    } finally {
+      newTabId = 8;
+      strip.at(-1).id = 8;
+    }
   };
   strip.push(
     { id: 1, index: 0, groupId: -1, pinned: true },
@@ -271,6 +309,11 @@ test('Chromium assigns the target container before the first site navigation', a
   assert.deepEqual(positions.at(-1), { group: 8, index: 1 });
   await open(registryHost, '47');
   assert.deepEqual(positions.at(-1), { group: 8, index: 1 });
+  assert.deepEqual(Array.from(signInCalls[0].args), [
+    'https://pyramid.vostok-electra.ru/login/pyrsso', '/login/pyrsso/redirect'
+  ]);
+  assert.equal(signInCalls[0].tabId, 108);
+  assert.deepEqual(closedTabs, [8]);
   await open(registryHost, '12');
   assert.deepEqual(positions.at(-1), { group: 8, index: 3 });
   const moves = positions.length;
