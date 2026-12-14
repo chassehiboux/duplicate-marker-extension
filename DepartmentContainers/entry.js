@@ -38,14 +38,12 @@ function renderBases(response) {
 
         const buttons = document.createElement('div');
         buttons.className = 'department-buttons';
-        for (const { id, title, fullTitle } of options) {
+        for (const { id, title } of options) {
             const button = document.createElement('button');
             button.type = 'button';
             button.dataset.host = host;
             button.dataset.depid = id;
             button.textContent = title;
-            button.title = fullTitle || title;
-            if (fullTitle && fullTitle !== title) button.setAttribute('aria-description', fullTitle);
             buttons.appendChild(button);
             if (current && !activeButton) activeButton = button;
             if (previouslyFocused?.host === host && previouslyFocused.depid === id) restoredFocus = button;

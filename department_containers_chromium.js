@@ -117,7 +117,10 @@
             host,
             title: bases[host],
             options: ids.filter((id) => matchesDepartment(id, host))
-                .map((id) => ({ id, title: departments[id].title, fullTitle: departments[id].menuLabel }))
+                .map((id) => {
+                    const { title, menuLabel, testMenuLabel } = departments[id];
+                    return { id, title: (host === TEST_HOST && testMenuLabel) || menuLabel || title };
+                })
         }));
     }
 
