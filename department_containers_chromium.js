@@ -13,9 +13,10 @@
     const { bases, departments, visibleOrder, testDepartmentIds } = globalThis.DupDepartmentCatalog;
     const TEST_HOST = 'pyrtest.vostok-electra.ru';
     const SSO_ORIGIN = 'https://pyramid.vostok-electra.ru';
+    const DEFAULT_PAGE = '/ovzid/status/all';
     const SSO_PATH = '/login/pyrsso';
     const SSO_REDIRECT_PATH = SSO_PATH + '/redirect';
-    const SSO_WAIT_MS = 25000;
+    const PAGE_WAIT_MS = 25000;
     const scope = globalThis.DupDepartmentEngineScope;
     const { hosts } = scope;
     const entryRules = hosts.map((host, index) => ({
@@ -43,7 +44,11 @@
 
     function getEntryPageUrl(value) {
         const url = parseTarget(value);
-        return url ? ENTRY_URL + '#' + url.origin + '/' : null;
+        return url ? ENTRY_URL + '#' + url.origin + DEFAULT_PAGE : null;
+    }
+
+    function opensRegistry(url) {
+        return url.pathname.replace(/^\/login\/department\/\d+(?=\/)/i, '').replace(/\/$/, '') === DEFAULT_PAGE;
     }
 
     async function isEnabled() {
@@ -251,8 +256,8 @@
     }
 
     async function navigateEntryDepartment(tab, url, depid, expectedPage) {
-        if (url.origin === SSO_ORIGIN && expectedPage) {
-            return startPyramidSignIn(tab, url, depid, expectedPage);
+        if (expectedPage && (url.origin === SSO_ORIGIN || opensRegistry(url))) {
+            return startPyramidLoading(tab, url, depid, expectedPage);
         }
         return queueDepartmentTab(async () => {
             await openInTab(tab.id, url, depid, false, expectedPage);
@@ -277,7 +282,7 @@
         return true;
     }
 
-    function waitForPyramidSignIn(tabId, foregroundId) {
+    function waitForPyramidPage(tabId, foregroundId) {
         let submitted = false;
         let settled = false;
         let complete;
@@ -289,7 +294,7 @@
         // The first navigation can fail before the caller starts awaiting the result.
         void result.catch(() => {});
         let visits = Promise.resolve();
-        const timer = setTimeout(() => finish(), SSO_WAIT_MS);
+        const timer = setTimeout(() => finish(), PAGE_WAIT_MS);
 
         function finish(error) {
             if (settled) return;
@@ -330,7 +335,7 @@
         }
 
         function onRemoved(id) {
-            if (id === tabId || id === foregroundId) finish(new Error('Вкладка входа была закрыта.'));
+            if (id === tabId || id === foregroundId) finish(new Error('Вкладка «Пирамиды» была закрыта.'));
         }
 
         function onError({ tabId: id, frameId, error }) {
@@ -345,21 +350,21 @@
         return { result, stop: finish };
     }
 
-    const signInOperations = new Map();
-    function startPyramidSignIn(tab, url, depid, expectedPage) {
-        const existing = signInOperations.get(tab.id);
+    const loadingOperations = new Map();
+    function startPyramidLoading(tab, url, depid, expectedPage) {
+        const existing = loadingOperations.get(tab.id);
         if (existing) return existing;
-        const attempt = navigateThroughSso(tab, url, depid, expectedPage).finally(() => signInOperations.delete(tab.id));
-        signInOperations.set(tab.id, attempt);
+        const attempt = navigateInBackground(tab, url, depid, expectedPage).finally(() => loadingOperations.delete(tab.id));
+        loadingOperations.set(tab.id, attempt);
         return attempt;
     }
 
-    async function navigateThroughSso(foreground, url, depid, expectedPage) {
+    async function navigateInBackground(foreground, url, depid, expectedPage) {
         const backgroundTab = await chrome.tabs.create({ windowId: foreground.windowId, active: false, url: 'about:blank' });
-        const login = waitForPyramidSignIn(backgroundTab.id, foreground.id);
+        const page = waitForPyramidPage(backgroundTab.id, foreground.id);
         try {
             await openInTab(backgroundTab.id, url, depid);
-            await login.result;
+            await page.result;
             await queueDepartmentTab(() => placeDepartmentTab(foreground.windowId, backgroundTab.id, url.hostname, depid)).catch(() => {});
             const current = await chrome.tabs.get(foreground.id);
             if (current.url !== expectedPage || current.pendingUrl) {
@@ -372,7 +377,7 @@
             await chrome.tabs.remove(backgroundTab.id).catch(() => {});
             throw error;
         } finally {
-            login.stop();
+            page.stop();
         }
     }
 
@@ -384,7 +389,8 @@
             throw new Error('Переход устарел. Откройте департамент из меню «Пирамиды» ещё раз.');
         }
         if (!request.start) {
-            return { success: true, base: bases[url.hostname], title: departmentLabel(url.hostname, pending.depid) };
+            return { success: true, base: bases[url.hostname], title: departmentLabel(url.hostname, pending.depid),
+                registry: opensRegistry(url) };
         }
         if (!await isEnabled()) throw new Error('Режим контейнеров департаментов отключён.');
         const current = await chrome.tabs.get(tab.id);
@@ -465,13 +471,16 @@
             if (!matchesDepartment(explicit, url.hostname)) throw new Error('Департамент из ссылки отсутствует в списке этой базы.');
             return navigateEntryDepartment(sender.tab, url, explicit, sender.url);
         }
+        const defaultRoute = url.pathname === '/' && !url.search && !url.hash;
         const baseOptions = await getBaseOptions();
-        if (!request.depid) return { success: true, bases: baseOptions, host: url.hostname };
+        if (!request.depid) {
+            return { success: true, bases: baseOptions, host: url.hostname, registry: defaultRoute || opensRegistry(url) };
+        }
         const base = baseOptions.find(({ host }) => host === request.host);
         if (!base?.options.some(({ id }) => id === request.depid)) throw new Error('Выберите департамент этой базы.');
         // Ссылку для переключения департамента выдаёт сама целевая база после входа.
         // При переходе между базами не переносим исходный путь и его параметры.
-        const destination = base.host === url.hostname ? url : new URL('https://' + base.host + '/');
+        const destination = base.host === url.hostname && !defaultRoute ? url : new URL('https://' + base.host + DEFAULT_PAGE);
         return navigateEntryDepartment(sender.tab, destination, request.depid, sender.url);
     }
 

@@ -8,6 +8,7 @@ const transitionTitle = document.querySelector('#transition-title');
 const transitionIcon = document.querySelector('#transition-icon');
 const transitionError = document.querySelector('#transition-error');
 const transitionActions = document.querySelector('#transition-actions');
+const registrySkeleton = document.querySelector('#registry-skeleton');
 const retryButton = document.querySelector('#transition-retry');
 const backButton = document.querySelector('#transition-back');
 const isLoadingPage = new URLSearchParams(location.search).get('loading') === '1';
@@ -21,12 +22,15 @@ async function requestEntry(data) {
     return response;
 }
 
-function showTransition(base = '', title = '') {
+function showTransition(base = '', title = '', registry = false) {
     chooser.hidden = true;
     transition.hidden = false;
+    transition.classList.toggle('registry-loading', registry);
+    registrySkeleton.hidden = !registry;
+    transitionIcon.hidden = registry;
     transitionIcon.className = 'transition-spinner';
     transitionIcon.textContent = '';
-    transitionTitle.textContent = 'Открываем «Пирамиду»…';
+    transitionTitle.textContent = registry ? 'ОВЗИД · Все доступные записи' : 'Открываем «Пирамиду»…';
     document.title = transitionTitle.textContent;
     document.querySelector('#transition-base').textContent = base ? 'База «' + base + '»' : '';
     document.querySelector('#transition-name').textContent = title;
@@ -35,6 +39,9 @@ function showTransition(base = '', title = '') {
 }
 
 function showError(error, retry) {
+    transition.classList.remove('registry-loading');
+    registrySkeleton.hidden = true;
+    transitionIcon.hidden = false;
     transitionIcon.className = 'transition-error-icon';
     transitionIcon.textContent = '!';
     transitionTitle.textContent = 'Не удалось открыть «Пирамиду»';
@@ -46,12 +53,12 @@ function showError(error, retry) {
     retryButton.focus();
 }
 
-async function runTransition(base, title, data) {
-    showTransition(base, title);
+async function runTransition(base, title, data, registry = false) {
+    showTransition(base, title, registry);
     try {
         await requestEntry(data);
     } catch (error) {
-        showError(error, () => void runTransition(base, title, data));
+        showError(error, () => void runTransition(base, title, data, registry));
     }
 }
 
@@ -80,6 +87,7 @@ function renderBases(response) {
             button.dataset.host = host;
             button.dataset.depid = id;
             button.dataset.base = label.textContent;
+            button.dataset.registry = String(!current || response.registry);
             button.textContent = title;
             buttons.appendChild(button);
             if (current && !activeButton) activeButton = button;
@@ -129,8 +137,8 @@ departments.addEventListener('click', (event) => {
     const button = event.target.closest('button');
     if (!button || chooser.hidden) return;
     returnFocus = button;
-    const { base, host, depid } = button.dataset;
-    void runTransition(base, button.textContent, { host, depid });
+    const { base, host, depid, registry } = button.dataset;
+    void runTransition(base, button.textContent, { host, depid }, registry === 'true');
 });
 
 backButton.hidden = isLoadingPage;
@@ -150,8 +158,8 @@ function pullSettings() {
 async function startLoadingPage() {
     showTransition();
     try {
-        const { base, title } = await requestEntry();
-        await runTransition(base, title, { start: true });
+        const { base, title, registry } = await requestEntry();
+        await runTransition(base, title, { start: true }, registry);
     } catch (error) {
         showError(error, () => void startLoadingPage());
     }
