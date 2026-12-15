@@ -104,7 +104,7 @@
                 }
                 await createDepartmentTaskTab(sender.tab, target.href, depid, async (id) => {
                     if (move) await call('set', { [PREFIX + id]: snapshot });
-                });
+                }, target.href, { title: message.departmentLabel, allowFallback: true });
                 if (move) await call('remove', key).catch(error => console.warn('[FSSP search cleanup]', error));
                 return { success: true, moved: true };
             }

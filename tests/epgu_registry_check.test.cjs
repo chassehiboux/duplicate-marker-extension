@@ -5,6 +5,7 @@ const vm = require('node:vm');
 const path = require('node:path');
 const background = fs.readFileSync(path.join(__dirname, '../background.js'), 'utf8');
 const content = fs.readFileSync(path.join(__dirname, '../content.js'), 'utf8');
+const catalog = fs.readFileSync(path.join(__dirname, '../department_containers_catalog.js'), 'utf8');
 function section(text, start, end) { return text.slice(text.indexOf(start), text.indexOf(end, text.indexOf(start))); }
 
 const registryHost = 'pyramid.vostok-electra.ru';
@@ -18,7 +19,7 @@ const registryScan = {
   restoreDepid: '11', restoreUrl: registryDepartments[0].switchUrl
 };
 
-function registryWorker({ firefox = false, enabled = true, loggedOut = '', needsSwitch = '' } = {}) {
+function registryWorker({ firefox = false, enabled = true, loggedOut = '', needsSwitch = '', containerUnavailable = false } = {}) {
   const calls = [];
   const tabs = new Map();
   const urls = new Map();
@@ -32,17 +33,16 @@ function registryWorker({ firefox = false, enabled = true, loggedOut = '', needs
   const context = vm.createContext({
     URL,
     DEPARTMENT_CONTAINER_ICON: 'briefcase',
-    DupDepartmentCatalog: {
-      colors: { [registryHost]: 'blue' },
-      departments: { 11: { host: registryHost, title: 'Тюмень' }, 12: { host: registryHost, title: 'Ялуторовск' } }
-    },
     DupDepartmentChromium: firefox ? undefined : {
       usesDepartmentContainers: async (id, url) => id === registrySource.id && url === registrySource.url && enabled,
       createDepartmentTab: (properties, depid, beforeNavigate, directUrl) => create({ ...properties, url: directUrl }, depid)
     },
     isDepartmentContainerSupported: () => firefox,
     chromeStorageGetAsync: async () => ({ setting_department_containers: enabled }),
-    ensureDepartmentContainer: async ({ depid }) => ({ cookieStoreId: `firefox-container-${depid}` }),
+    ensureDepartmentContainer: async ({ depid }) => {
+      if (containerUnavailable) throw new Error('Временный отказ');
+      return { cookieStoreId: `firefox-container-${depid}` };
+    },
     createTabAsync: properties => create(properties, properties.cookieStoreId?.split('-').at(-1)),
     sendTabMessageAsync: async () => {},
     waitForTabCompleteAsync: async id => ({ status: 'complete', url: urls.get(id) }),
@@ -69,9 +69,38 @@ function registryWorker({ firefox = false, enabled = true, loggedOut = '', needs
       } else calls.push(['activate', id, props.active]);
     }
   });
+  vm.runInContext(catalog, context);
+  vm.runInContext(section(background, 'function normalizeDepartmentContainerTarget(', 'async function getDepartmentContainerMap('), context);
   vm.runInContext(section(background, 'async function usesDepartmentTaskContainers(', 'function executeScriptInTabAsync('), context);
   return { context, calls, urls };
 }
+
+test('Firefox checks a new department and a department linked from another base', async () => {
+  const { context } = registryWorker({ firefox: true });
+  const departments = ['94', '89', '999'].map(depid => ({
+    depid, label: `Департамент ${depid}`,
+    switchUrl: `https://${registryHost}/login/department/${depid}/ovzid/epgurequests`
+  }));
+  const result = await context.runEpguRegistryScan(registrySource, { ...registryScan, departments });
+  assert.deepEqual(Array.from(result.rows, row => row.depid), ['94', '89', '999']);
+  const main = context.normalizeDepartmentContainerTarget({ depid: '89', url: departments[1].switchUrl });
+  const kurgan = context.normalizeDepartmentContainerTarget({
+    depid: '89', url: departments[1].switchUrl.replace(registryHost, 'kgn.' + registryHost)
+  });
+  assert.notEqual(main.containerKey, kurgan.containerKey);
+});
+
+test('Firefox opens a user transition in the default cookie store if its container fails', async () => {
+  const { context, calls } = registryWorker({ firefox: true, containerUnavailable: true });
+  const source = { ...registrySource, cookieStoreId: 'firefox-container-11' };
+  await context.createDepartmentTaskTab(source, registryDepartments[1].switchUrl, '12', async id => {
+    calls.push(['set destination state', id]);
+  });
+  assert.deepEqual(calls, [
+    ['create', 10, 'default', false], ['set destination state', 10],
+    ['switch', 10, '12'], ['activate', 10, true]
+  ]);
+});
 
 for (const firefox of [false, true]) {
   test(`scans separate ${firefox ? 'Firefox' : 'Chromium'} department sessions`, async () => {
@@ -158,6 +187,7 @@ test('Chromium assigns the target container before the first site navigation', a
         return { id: 'target' };
       },
       assignTab: async (id, container) => calls.push(['assign', id, container]),
+      getTabContainer: async id => assigned.get(id),
       listTabs: async () => Array.from(assigned, ([tabId, containerId]) => ({ tabId, containerId })),
       listContainers: async () => Array.from(containers, ([id, name]) => ({ id, name })),
       waitForGroups: async () => {},
@@ -175,7 +205,9 @@ test('Chromium assigns the target container before the first site navigation', a
         return [{ result: true }];
       } },
       storage: { onChanged: listener, local: { get: async key => ({ [key]: settings }) }, session: {
-        get: async key => ({ [key]: session[key] }),
+        get: async key => Array.isArray(key)
+          ? Object.fromEntries(key.filter(name => session[name]).map(name => [name, session[name]]))
+          : { [key]: session[key] },
         set: async patch => { Object.assign(session, patch); },
         remove: async key => { delete session[key]; }
       } },
@@ -241,6 +273,15 @@ test('Chromium assigns the target container before the first site navigation', a
   assert.ok(testOptions.every(({ id }) => overview.bases[1].options.some(option => option.id === id)));
   assert.equal((await choose({ host: testHost, depid: '39' })).success, false);
   assert.deepEqual(calls, []);
+  const newDepartment = `https://${registryHost}/login/department/999/ovzid/status/all`;
+  const discovered = await new Promise(resolve => onMessage({
+    action: 'DEPARTMENT_CONTAINER_UPDATE_MENU', targets: [{ url: newDepartment, depid: '999', title: 'Новый департамент' }]
+  }, { url, tab: { id: 8 }, frameId: 0 }, resolve));
+  assert.equal(discovered.success, true);
+  assert.ok((await choose()).bases[1].options.some(({ id, title }) => id === '999' && title === 'Новый департамент'));
+  await chromium.DupDepartmentChromium.createDepartmentTab({ url: newDepartment, active: false }, '999');
+  assert.ok(calls.includes('Пирамида Основная / 999'));
+  calls.length = 0;
   assert.equal(chromium.DupDepartmentChromium.getEntryPageUrl(source), entry + '#' + source);
   await choose({ host: testHost, depid: '12' });
   assert.equal(calls[0], 'Пирамида Тестовая / 12');
@@ -268,9 +309,13 @@ test('Chromium assigns the target container before the first site navigation', a
   assert.equal(loading.base, 'Тестовая');
   assert.match(loading.title, /Ноябрьск/);
   containerError = new Error('Контейнер временно недоступен');
-  assert.equal((await loadDepartment({ start: true })).error, containerError.message);
-  assert.equal(currentUrl, loadingUrl);
+  assert.equal((await loadDepartment({ start: true })).success, true);
+  assert.equal(currentUrl, explicit);
+  assert.equal(session['departmentContainerTab:8'].fallback, true);
   containerError = null;
+  await chromium.DupDepartmentChromium.openFromPage({ depid: '6', url: explicit }, {
+    url: `https://${testHost}/`, tab: { id: 8, windowId: 1 }, frameId: 0
+  });
   assert.equal((await loadDepartment({ start: true })).success, true);
   assert.ok(calls.includes('Пирамида Тестовая / 6'));
   assert.deepEqual(calls.at(-1), ['navigate', 8, explicit]);
@@ -405,7 +450,6 @@ function epguReopenContext(enabled) {
   const sender = (id, host) => ({ tab: { id }, frameId: 0, url: `https://${host}/ovzid/epgurequests` });
   const context = vm.createContext({
     URL,
-    DupDepartmentCatalog: { departments: { 12: { host: registryHost } } },
     usesDepartmentTaskContainers: async () => enabled,
     createDepartmentTaskTab: async (source, url, depid, beforeNavigate) => {
       await beforeNavigate(9);
@@ -418,6 +462,7 @@ function epguReopenContext(enabled) {
       if (operation === 'set') Object.entries(arg).forEach(([key, value]) => pending.set(key, value));
     }
   });
+  vm.runInContext(catalog, context);
   vm.runInContext(section(background, 'const epguSummaryReopenKey', 'async function waitForEpguDepartmentWorker('), context);
   return { context, sender, pending };
 }

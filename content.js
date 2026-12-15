@@ -118,7 +118,7 @@
   let publishedSettings = {};
   let globalSettingsDialog = null;
   const DEPARTMENT_CONTAINER_MODE_STORAGE_KEY = 'setting_department_containers';
-  const { departments: DEPARTMENT_CONTAINER_CONFIG, colors: DEPARTMENT_CONTAINER_HOST_COLORS } = globalThis.DupDepartmentCatalog;
+  const { departments: DEPARTMENT_CONTAINER_CONFIG } = globalThis.DupDepartmentCatalog;
   const GRID_ABORT_REWRITE_EVENT = 'dup-grid-abort-message';
   const GRID_ABORT_REWRITE_TEXT = 'Загрузка/Фильтрация была прервана пользователем вручную. Повторите действие заново.';
   const FSSP_REESTR_PATH_PART = '/ovzid/fsspreestr';
@@ -10652,11 +10652,6 @@
     return String(hostname || '').trim().toLowerCase();
   }
 
-  function getDepartmentContainerColor(hostname) {
-    const normalizedHost = normalizeDepartmentContainerHost(hostname);
-    return DEPARTMENT_CONTAINER_HOST_COLORS[normalizedHost] || 'blue';
-  }
-
   function getDepartmentLinkDepid(targetLink) {
     if (!(targetLink instanceof HTMLAnchorElement)) return '';
 
@@ -10679,31 +10674,32 @@
   function getDepartmentContainerTarget(targetLink, targetUrlValue = '') {
     if (!(targetLink instanceof HTMLAnchorElement)) return null;
 
-    const depid = getDepartmentLinkDepid(targetLink);
-    const config = DEPARTMENT_CONTAINER_CONFIG[depid];
-    if (!depid || !config) return null;
-
-    const targetUrlText = String(targetUrlValue || buildDepartmentNavigationUrl(targetLink) || '').trim();
-    if (!targetUrlText) return null;
-
-    let targetUrl = null;
-    try {
-      targetUrl = new URL(targetUrlText, window.location.origin);
-    } catch (error) {
-      return null;
-    }
-
-    const targetHost = normalizeDepartmentContainerHost(targetUrl.hostname || config.host);
-    const expectedHost = normalizeDepartmentContainerHost(config.host || targetHost);
-    const colorHost = DEPARTMENT_CONTAINER_HOST_COLORS[targetHost] ? targetHost : expectedHost;
-
+    const target = globalThis.DupDepartmentCatalog.parseDepartmentUrl(
+      targetUrlValue || buildDepartmentNavigationUrl(targetLink), getDepartmentLinkDepid(targetLink)
+    );
+    if (!target) return null;
     return {
-      depid,
-      url: targetUrl.toString(),
-      title: String(config.title || '').trim(),
-      host: expectedHost || targetHost,
-      color: getDepartmentContainerColor(colorHost)
+      depid: target.depid,
+      url: target.url.href,
+      title: targetLink.textContent.replace(/\s+/g, ' ').trim().slice(0, 160)
     };
+  }
+
+  let publishedDepartmentMenu = '';
+  async function publishDepartmentMenu() {
+    const targets = Array.from(document.querySelectorAll(SLOWSEARCH_CITIES_LINK_SELECTOR))
+      .map(link => {
+        const target = getDepartmentContainerTarget(link);
+        if (!target) return null;
+        // Адрес из меню может содержать токен. Для списка нужен только путь переключения.
+        const url = new URL(target.url);
+        return { ...target, url: new URL('/login/department/' + target.depid, url.origin).href };
+      }).filter(Boolean);
+    const signature = JSON.stringify(targets);
+    if (!targets.length || signature === publishedDepartmentMenu) return;
+    publishedDepartmentMenu = signature;
+    if (!(await sendRuntimeMessage({ action: 'DEPARTMENT_CONTAINER_UPDATE_MENU', targets }))?.success &&
+        publishedDepartmentMenu === signature) publishedDepartmentMenu = '';
   }
 
   async function refreshDepartmentContainersSupport() {
@@ -10781,6 +10777,7 @@
     try {
       const activeLink = document.querySelector(`${SLOWSEARCH_CITIES_LINK_SELECTOR}.active`);
       const current = getDepartmentLinkDepid(activeLink);
+      void publishDepartmentMenu();
       const response = await sendRuntimeMessage({ action: 'DEPARTMENT_CONTAINER_CHECK_TAB', current });
       document.documentElement.toggleAttribute('data-dup-department-container', response?.isolated === true);
       if (!response?.depid) return;
@@ -10819,11 +10816,8 @@
       action: 'DEPARTMENT_CONTAINER_OPEN_TAB',
       data: target
     });
-    if (response?.preventFallback) {
-      window.alert(response.error || 'Не удалось открыть контейнер департамента.');
-      return true;
-    }
-    return !!(response && response.success === true);
+    if (!response?.success) window.alert(response?.error || 'Не удалось открыть вкладку департамента.');
+    return true;
   }
 
   function isDepartmentContainerClickEvent(event) {
@@ -16211,7 +16205,7 @@
     const ids = [...new Set([...order, ...labels.keys()])];
     const hidden = Array.isArray(initial.hidden)
       ? new Set(initial.hidden)
-      : new Set(ids.filter((id) => !DEPARTMENT_ALLOWED_DEPIDS.has(id)));
+      : new Set(ids.filter((id) => !DEPARTMENT_ALLOWED_DEPIDS.has(id) && Object.hasOwn(catalog, id)));
     const list = document.createElement('div');
     list.className = 'dup-global-settings-list';
     const rows = new Map();
@@ -16449,7 +16443,8 @@
       if (!(link instanceof HTMLAnchorElement)) return;
 
       const depid = String(link.getAttribute('data-depid') || '').trim();
-      const isVisible = hiddenDepartments ? !hiddenDepartments.has(depid) : DEPARTMENT_ALLOWED_DEPIDS.has(depid);
+      const isVisible = hiddenDepartments ? !hiddenDepartments.has(depid)
+        : DEPARTMENT_ALLOWED_DEPIDS.has(depid) || !Object.hasOwn(DEPARTMENT_CONTAINER_CONFIG, depid);
       if (!filterEnabled || isVisible) {
         item.removeAttribute(DEPARTMENT_DROPDOWN_HIDDEN_ATTR);
       } else {

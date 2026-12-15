@@ -217,7 +217,7 @@
         setNotice(modal, `Сохраняю результаты. Перехожу: ${department.label} (${run.departmentIndex + 1}/${run.departments.length})…`);
         await saveRun(run, 'navigating');
         if (activeRun !== run || run.controller.signal.aborted) return;
-        const response = await sessionRequest('MOVE', { url, depid: department.depid });
+        const response = await sessionRequest('MOVE', { url, depid: department.depid, departmentLabel: department.label });
         if (!response.moved) {
             window.location.assign(url);
             return;
@@ -1416,7 +1416,9 @@
 
     async function openRegistryResult(department, path, params, openInNewTab = false) {
         const url = departmentSwitchUrl(department, path, params);
-        return (await sessionRequest('OPEN_RESULT', { url, depid: department.depid, openInNewTab })).moved;
+        return (await sessionRequest('OPEN_RESULT', {
+            url, depid: department.depid, departmentLabel: department.label, openInNewTab
+        })).moved;
     }
 
     function routeLinkedRegistry() {

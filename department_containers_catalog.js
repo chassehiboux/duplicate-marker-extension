@@ -70,19 +70,40 @@
     '89': { title: 'Объед. Курган', host: 'kgn.pyramid.vostok-electra.ru', menuLabel: 'Объединенный Курган' },
     '92': { title: 'ЗАСК', host: 'yuric.pyramid.vostok-electra.ru', menuLabel: 'ООО УК «ЗАСК»' },
     '93': { title: 'НЭСКО', host: 'pyramid.nesko-nv.ru', menuLabel: 'НЭСКО' },
+    '94': { title: 'Искра', host: 'pyramid.vostok-electra.ru', menuLabel: 'МУП "Искра"' },
     '97': { title: 'Стандарт плюс', host: 'pyramid.vostok-electra.ru' }
   });
-  globalThis.DupDepartmentCatalog = Object.freeze({
-    departments: DEPARTMENT_CONTAINER_CONFIG,
-    colors: DEPARTMENT_CONTAINER_HOST_COLORS,
-    bases: Object.freeze({
+  const bases = Object.freeze({
       'kgn.pyramid.vostok-electra.ru': 'Курган',
       'pyramid.vostok-electra.ru': 'Основная',
       'yuric.pyramid.vostok-electra.ru': 'ЮРИЦ',
       '81.pyramid.vostok-electra.ru': 'ЧЭС',
       'pyramid.nesko-nv.ru': 'НЭСКО',
       'pyrtest.vostok-electra.ru': 'Тестовая'
-    }),
+  });
+
+  function parseBaseUrl(value) {
+    try {
+      const url = new URL(value);
+      return url.protocol === 'https:' && url.origin === 'https://' + url.hostname &&
+        !url.username && !url.password && Object.hasOwn(bases, url.hostname) ? url : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function parseDepartmentUrl(value, depid) {
+    const url = parseBaseUrl(value);
+    const id = url?.pathname.match(/^\/login\/department\/(\d+)(?:\/|$)/i)?.[1];
+    return id && (depid === undefined || id === depid) ? { url, depid: id } : null;
+  }
+
+  globalThis.DupDepartmentCatalog = Object.freeze({
+    departments: DEPARTMENT_CONTAINER_CONFIG,
+    colors: DEPARTMENT_CONTAINER_HOST_COLORS,
+    bases,
+    parseBaseUrl,
+    parseDepartmentUrl,
     // Департаменты Основной базы, видимые в меню тестовой базы.
     testDepartmentIds: Object.freeze([
       '61', '16', '62', '24', '14', '60', '82', '72', '68', '19', '11',

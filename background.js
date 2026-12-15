@@ -258,25 +258,19 @@ async function dupSyncAddProcessedEditEdocid(dateIso, dateKey, path, edocid, opt
 function normalizeDepartmentContainerTarget(data) {
     const raw = data && typeof data === 'object' ? data : {};
     const depid = String(raw.depid || '').trim();
-    const url = String(raw.url || '').trim();
-    const title = String(raw.title || '').trim();
-    const color = String(raw.color || '').trim();
-    const allowedColors = new Set(['blue', 'turquoise', 'green', 'yellow', 'orange', 'red', 'pink', 'purple', 'toolbar']);
-
-    if (!depid || !url || !title || !allowedColors.has(color)) return null;
-
-    try {
-        const parsedUrl = new URL(url);
-        if (parsedUrl.protocol !== 'https:') return null;
-    } catch (error) {
-        return null;
-    }
-
+    const { departments, colors, bases, parseDepartmentUrl } = globalThis.DupDepartmentCatalog;
+    const target = parseDepartmentUrl(raw.url, depid);
+    if (!target) return null;
+    const { hostname } = target.url;
+    const known = departments[depid];
+    const canonical = known?.host === hostname;
+    const label = String(raw.title || '').replace(/\s+/g, ' ').trim().slice(0, 160);
     return {
         depid,
-        url,
-        title,
-        color,
+        url: target.url.href,
+        containerKey: canonical ? depid : hostname + ':' + depid,
+        title: canonical ? known.title : `${known?.title || label || 'Департамент'} (${bases[hostname]}, № ${depid})`,
+        color: colors[hostname] || 'blue',
         icon: DEPARTMENT_CONTAINER_ICON
     };
 }
@@ -315,13 +309,16 @@ async function resolveDepartmentContainer(target) {
 
     const map = await getDepartmentContainerMap();
     const identities = await queryAllContextualIdentities();
-    const storedCookieStoreId = String(map[target.depid] || '').trim();
+    const key = target.containerKey;
+    const storedCookieStoreId = String(map[key] || '').trim();
+    const assignedElsewhere = new Set(Object.entries(map)
+        .filter(([id]) => id !== key).map(([, storeId]) => storeId));
     let identity = storedCookieStoreId
-        ? identities.find((item) => item && item.cookieStoreId === storedCookieStoreId)
+        ? identities.find(item => item?.cookieStoreId === storedCookieStoreId && !assignedElsewhere.has(item.cookieStoreId))
         : null;
 
     if (!identity) {
-        identity = identities.find((item) => item && item.name === target.title) || null;
+        identity = identities.find(item => item?.name === target.title && !assignedElsewhere.has(item.cookieStoreId)) || null;
     }
 
     if (identity && identity.cookieStoreId) {
@@ -336,8 +333,8 @@ async function resolveDepartmentContainer(target) {
                 addLog(`Не удалось обновить контейнер ${target.title}: ${error.message || error}`);
             }
         }
-        if (map[target.depid] !== identity.cookieStoreId) {
-            map[target.depid] = identity.cookieStoreId;
+        if (map[key] !== identity.cookieStoreId) {
+            map[key] = identity.cookieStoreId;
             await setDepartmentContainerMap(map);
         }
         return identity;
@@ -352,7 +349,7 @@ async function resolveDepartmentContainer(target) {
         throw new Error('CONTAINER_CREATE_FAILED');
     }
 
-    map[target.depid] = created.cookieStoreId;
+    map[key] = created.cookieStoreId;
     await setDepartmentContainerMap(map);
     return created;
 }
@@ -1109,41 +1106,50 @@ async function usesDepartmentTaskContainers(sourceTab, url = sourceTab.url) {
     const chromium = globalThis.DupDepartmentChromium;
     if (chromium) return chromium.usesDepartmentContainers(sourceTab.id, url || '');
     if (!isDepartmentContainerSupported() || !url) return false;
-    const host = new URL(url).hostname;
-    if (!globalThis.DupDepartmentCatalog.colors[host]) return false;
+    if (!globalThis.DupDepartmentCatalog.parseBaseUrl(url)) return false;
     if (sourceTab.cookieStoreId?.startsWith('firefox-container-')) return true;
     const settings = await chromeStorageGetAsync('setting_department_containers');
     return settings.setting_department_containers !== false;
 }
 
-async function createDepartmentTaskTab(sourceTab, url, depid, beforeNavigate, directUrl = url) {
-    const properties = { url, active: Boolean(beforeNavigate) };
+async function createDepartmentTaskTab(sourceTab, url, depid, beforeNavigate, directUrl = url, options = {}) {
+    const { title, active = Boolean(beforeNavigate), allowFallback = Boolean(beforeNavigate) } = options;
+    const properties = { url, active };
     if (Number.isInteger(sourceTab.windowId)) properties.windowId = sourceTab.windowId;
     const chromium = globalThis.DupDepartmentChromium;
-    if (chromium) return chromium.createDepartmentTab(properties, depid, beforeNavigate, directUrl);
-    const targetUrl = new URL(url);
-    const { departments, colors } = globalThis.DupDepartmentCatalog;
-    const department = departments[depid];
-    if (department?.host !== targetUrl.hostname ||
-        targetUrl.pathname.match(/^\/login\/department\/(\d+)(?:\/|$)/i)?.[1] !== depid) {
-        throw new Error('Адрес вкладки не соответствует контейнеру департамента.');
+    if (chromium) return chromium.createDepartmentTab(properties, depid, beforeNavigate, directUrl, allowFallback);
+    const target = normalizeDepartmentContainerTarget({ url, depid, title });
+    if (!target) throw new Error('Адрес вкладки не соответствует департаменту.');
+    const destination = globalThis.DupDepartmentCatalog.parseBaseUrl(directUrl);
+    if (destination?.origin !== new URL(url).origin) throw new Error('Адрес страницы относится к другой базе.');
+    let tab;
+    let navigationUrl = destination.href;
+    try {
+        const identity = await ensureDepartmentContainer(target);
+        tab = await createTabAsync({
+            ...properties, cookieStoreId: identity.cookieStoreId,
+            url: beforeNavigate ? 'about:blank' : destination.href,
+            active: !beforeNavigate && active
+        });
+    } catch (error) {
+        if (!allowFallback) throw error;
+        navigationUrl = target.url;
+        tab = await createTabAsync({
+            ...properties, cookieStoreId: 'firefox-default',
+            url: beforeNavigate ? 'about:blank' : target.url,
+            active: !beforeNavigate && active
+        });
     }
-    if (new URL(directUrl).origin !== targetUrl.origin) throw new Error('Адрес страницы относится к другой базе.');
-    const identity = await ensureDepartmentContainer({
-        depid, title: department.title, color: colors[department.host], icon: DEPARTMENT_CONTAINER_ICON
-    });
-    properties.cookieStoreId = identity.cookieStoreId;
-    if (!beforeNavigate) return createTabAsync({ ...properties, url: directUrl });
-    const tab = await createTabAsync({ ...properties, url: 'about:blank', active: false });
     if (!Number.isInteger(tab?.id)) throw new Error('Не удалось открыть вкладку департамента.');
+    if (!beforeNavigate) return tab;
     try {
         await beforeNavigate(tab.id);
-        await updateTabAsync(tab.id, { url: directUrl });
+        await updateTabAsync(tab.id, { url: navigationUrl });
     } catch (error) {
         await removeTabAsync(tab.id).catch(() => {});
         throw error;
     }
-    await updateTabAsync(tab.id, { active: true }).catch(() => {});
+    if (active) await updateTabAsync(tab.id, { active: true }).catch(() => {});
     return tab;
 }
 
@@ -1165,13 +1171,13 @@ async function prepareEpguSummaryReopen(sender, data) {
     const target = data?.url ? new URL(data.url) : source;
     const depid = String(data?.depid || '');
     const selectedDateKey = String(data?.selectedDateKey || '');
-    const department = globalThis.DupDepartmentCatalog.departments[depid];
+    const { parseBaseUrl } = globalThis.DupDepartmentCatalog;
     const targetPath = data?.url
         ? target.pathname.match(/^\/login\/department\/(\d+)(\/.*)$/i)
         : [null, depid, source.pathname];
     if (sender.frameId !== 0 || !Number.isInteger(sender.tab?.id) || !epguSummaryPath.test(source.pathname) ||
-        !/^\d{2}-\d{2}-\d{4}$/.test(selectedDateKey) || (data?.url ? department?.host !== target.hostname : !/^\d+$/.test(depid)) ||
-        target.protocol !== 'https:' || target.username || target.password ||
+        !/^\d{2}-\d{2}-\d{4}$/.test(selectedDateKey) || !/^\d+$/.test(depid) ||
+        !parseBaseUrl(source.href) || !parseBaseUrl(target.href) ||
         targetPath?.[1] !== depid || !epguSummaryPath.test(targetPath[2])) {
         throw new Error('Не удалось определить вкладку и департамент для открытия сводки.');
     }
@@ -3497,11 +3503,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         }
 
         case 'DEPARTMENT_CONTAINER_OPEN_TAB': {
-            const sourceTabId = sender && sender.tab ? sender.tab.id : null;
-            const sourceWindowId = sender && sender.tab ? sender.tab.windowId : null;
             const target = normalizeDepartmentContainerTarget(request && request.data);
-
-            if (!Number.isInteger(sourceTabId)) {
+            if (sender.frameId !== 0 || !Number.isInteger(sender.tab?.id) ||
+                !globalThis.DupDepartmentCatalog.parseBaseUrl(sender.url)) {
                 sendResponse({ success: false, error: 'NO_SOURCE_TAB' });
                 return false;
             }
@@ -3523,40 +3527,11 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 return true;
             }
 
-            (async () => {
-                try {
-                    const identity = await ensureDepartmentContainer(target);
-                    const createProperties = {
-                        url: target.url,
-                        active: true,
-                        cookieStoreId: identity.cookieStoreId
-                    };
-                    if (Number.isInteger(sourceWindowId)) {
-                        createProperties.windowId = sourceWindowId;
-                    }
-                    if (Number.isInteger(sourceTabId)) {
-                        createProperties.openerTabId = sourceTabId;
-                    }
-
-                    const tab = await createTabAsync(createProperties);
-                    const targetTabId = tab && Number.isInteger(tab.id) ? tab.id : null;
-                    if (!Number.isInteger(targetTabId)) {
-                        sendResponse({ success: false, error: 'NO_TARGET_TAB' });
-                        return;
-                    }
-
-                    sendResponse({
-                        success: true,
-                        tabId: targetTabId,
-                        cookieStoreId: identity.cookieStoreId
-                    });
-                } catch (error) {
-                    sendResponse({
-                        success: false,
-                        error: error && error.message ? error.message : 'DEPARTMENT_CONTAINER_OPEN_FAILED'
-                    });
-                }
-            })();
+            createDepartmentTaskTab(sender.tab, target.url, target.depid, undefined, target.url, {
+                title: request.data.title, active: true, allowFallback: true
+            }).then(tab => sendResponse({ success: true, tabId: tab.id }), error => {
+                sendResponse({ success: false, error: error.message, preventFallback: true });
+            });
 
             return true;
         }
