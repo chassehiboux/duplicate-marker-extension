@@ -2837,8 +2837,53 @@ async function openReestrDzWriteOffReview(sourceTab, rawData) {
     return { success: true, reviewTabId, requestTabId, documentTabId };
 }
 
+const pyramidOpenedLinkTitles = new Map();
+const pyramidTabTitleHost = /^(?:pyrtest\.vostok-electra\.ru|(?:[\w-]+\.)*(?:pyramid\.vostok-electra\.ru|pyramid\.nesko-nv\.ru|pyramid-vostok\.electra\.ru))$/;
+
+function isPyramidTabTitleUrl(value) {
+    try {
+        const url = new URL(value);
+        return /^https?:$/.test(url.protocol) && pyramidTabTitleHost.test(url.hostname);
+    } catch {
+        return false;
+    }
+}
+
+chrome.webNavigation?.onCreatedNavigationTarget?.addListener(({ tabId, sourceTabId, sourceFrameId, url, timeStamp }) => {
+    if (sourceFrameId !== 0 || !isPyramidTabTitleUrl(url)) return;
+    const response = sendTabMessageAsync(sourceTabId, {
+        action: 'PYRAMID_FIND_LINK_TAB_TITLE',
+        url,
+        time: timeStamp
+    });
+    pyramidOpenedLinkTitles.set(tabId, { url, response });
+});
+
+async function getPyramidOpenedLinkTabTitle(sender) {
+    const tab = sender.tab;
+    const url = sender.url;
+    if (!tab || sender.frameId !== 0 || !isPyramidTabTitleUrl(url)) return null;
+
+    const opened = pyramidOpenedLinkTitles.get(tab.id);
+    if (opened) {
+        if (opened.url !== url) return null;
+        const response = await opened.response;
+        if (response?.title) return response;
+    }
+    if (!Number.isInteger(tab.openerTabId) || tab.openerTabId === tab.id) return null;
+    return sendTabMessageAsync(tab.openerTabId, {
+        action: 'PYRAMID_FIND_LINK_TAB_TITLE',
+        url,
+        time: Date.now()
+    });
+}
+
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     switch (request.action) {
+        case 'PYRAMID_GET_OPENED_LINK_TAB_TITLE':
+            getPyramidOpenedLinkTabTitle(sender).then(sendResponse, () => sendResponse(null));
+            return true;
+
         case 'REESTR_DZ_GET_GRID_STATE': {
             const tabId = sender && sender.tab && Number.isInteger(sender.tab.id) ? sender.tab.id : null;
             if (!Number.isInteger(tabId)) {
@@ -4447,6 +4492,7 @@ let pendingEdocids = {};
 
 // Очищаем временное хранилище при закрытии вкладки.
 chrome.tabs.onRemoved.addListener((tabId) => {
+  pyramidOpenedLinkTitles.delete(tabId);
   idCardCheckTabSessionStorage('remove', `${ID_CARD_CHECK_TAB_SESSION_PREFIX}${tabId}`).catch(() => {});
   idCardCheckTabSessionStorage('remove', epguSummaryReopenKey(tabId)).catch(() => {});
   const sourceWorkerPool = getReestrDzWssWorkerPool(tabId, false);

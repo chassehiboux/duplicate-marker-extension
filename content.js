@@ -659,7 +659,8 @@
   let departmentContainersSupported = false;
   let departmentContainerEntryUrl = null;
   let originalDepartmentPageTitle;
-  let departmentGridTabTitle;
+  let appliedDepartmentTabTitle;
+  let openedLinkTabTitle = '';
   let departmentContainerStatePending = false;
   const executionAnalysisPageId = createExecutionAnalysisPageId();
   let executionAnalysisState = createEmptyExecutionAnalysisState();
@@ -10713,8 +10714,54 @@
     return departmentContainersSupported;
   }
 
+  function initPyramidLinkTabTitles() {
+    let activatedLink;
+    const rememberLink = (event) => {
+      if (!event.isTrusted || ![0, 1, 2].includes(event.button)) return;
+      const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+      const title = getPyramidLinkTabTitle(link);
+      activatedLink = title ? { url: link.href, title, time: Date.now() } : undefined;
+    };
+
+    // Capture the label before the browser opens the link or the site closes its menu.
+    for (const event of ['pointerup', 'click', 'auxclick', 'contextmenu']) {
+      document.addEventListener(event, rememberLink, true);
+    }
+
+    chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+      if (message?.action !== 'PYRAMID_FIND_LINK_TAB_TITLE') return;
+      if (activatedLink?.url === message.url && Math.abs(message.time - activatedLink.time) < 30000) {
+        sendResponse({ title: activatedLink.title });
+        return;
+      }
+
+      const titles = new Set();
+      for (const link of document.querySelectorAll('.dropdown-menu a[href], .reports-modal-list a[href], nav a[href]')) {
+        if (link.href !== message.url) continue;
+        const title = getPyramidLinkTabTitle(link);
+        if (title) titles.add(title);
+      }
+      sendResponse({ title: titles.size === 1 ? titles.values().next().value : '' });
+    });
+
+    const url = window.location.href;
+    void sendRuntimeMessage({ action: 'PYRAMID_GET_OPENED_LINK_TAB_TITLE' }).then((response) => {
+      if (window.location.href !== url || !response?.title) return;
+      openedLinkTabTitle = response.title;
+      syncDepartmentContainerPageTitle();
+    });
+  }
+
+  function getPyramidLinkTabTitle(link) {
+    if (!link || link.origin !== window.location.origin || link.hasAttribute('download')) return '';
+    const href = link.getAttribute('href')?.trim();
+    if (!href || href.startsWith('#')) return '';
+    const label = link.textContent.trim() || link.getAttribute('aria-label') || link.title;
+    return label.replace(/\s+/g, ' ').trim().slice(0, 160);
+  }
+
   function syncDepartmentContainerPageTitle() {
-    if (document.title !== departmentGridTabTitle) originalDepartmentPageTitle = document.title;
+    if (document.title !== appliedDepartmentTabTitle) originalDepartmentPageTitle = document.title;
     let title = '';
     if (departmentContainerModeEnabled && departmentContainersSupported) {
       for (const caption of document.querySelectorAll('.ui-jqgrid-titlebar .ui-jqgrid-title')) {
@@ -10723,8 +10770,8 @@
         if (title) break;
       }
     }
-    departmentGridTabTitle = title || undefined;
-    const nextTitle = title || originalDepartmentPageTitle;
+    appliedDepartmentTabTitle = title || openedLinkTabTitle || undefined;
+    const nextTitle = appliedDepartmentTabTitle || originalDepartmentPageTitle;
     if (nextTitle !== document.title) document.title = nextTitle;
   }
 
@@ -10817,6 +10864,7 @@
       const titleObserver = new MutationObserver(syncDepartmentContainerPageTitle);
       titleObserver.observe(document.head, { subtree: true, childList: true, characterData: true });
     }
+    initPyramidLinkTabTitles();
     if (document.body) {
       const titlebarSelector = '.ui-jqgrid-titlebar';
       const gridObserver = new MutationObserver((changes) => {
