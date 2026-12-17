@@ -660,6 +660,8 @@
   let departmentContainerEntryUrl = null;
   let originalDepartmentPageTitle;
   let appliedDepartmentTabTitle;
+  const showDepartmentInTabTitle = /\bYaBrowser\//.test(navigator.userAgent);
+  let assignedDepartmentTabLabel = '';
   let openedLinkTabTitle = '';
   let departmentContainerStatePending = false;
   const executionAnalysisPageId = createExecutionAnalysisPageId();
@@ -10766,8 +10768,12 @@
         if (title) break;
       }
     }
-    appliedDepartmentTabTitle = title || openedLinkTabTitle || undefined;
-    const nextTitle = appliedDepartmentTabTitle || originalDepartmentPageTitle;
+    const pageTitle = title || openedLinkTabTitle;
+    const departmentLabel = departmentContainerModeEnabled && departmentContainersSupported && assignedDepartmentTabLabel;
+    const nextTitle = departmentLabel
+      ? `${departmentLabel} · ${pageTitle || originalDepartmentPageTitle}`
+      : pageTitle || originalDepartmentPageTitle;
+    appliedDepartmentTabTitle = nextTitle;
     if (nextTitle !== document.title) document.title = nextTitle;
   }
 
@@ -10780,6 +10786,14 @@
       void publishDepartmentMenu();
       const response = await sendRuntimeMessage({ action: 'DEPARTMENT_CONTAINER_CHECK_TAB', current });
       document.documentElement.toggleAttribute('data-dup-department-container', response?.isolated === true);
+      if (showDepartmentInTabTitle) {
+        const depid = response?.isolated === true ? response.depid : undefined;
+        const label = depid ? DEPARTMENT_CONTAINER_CONFIG[depid]?.title || `Департамент № ${depid}` : '';
+        if (label !== assignedDepartmentTabLabel) {
+          assignedDepartmentTabLabel = label;
+          syncDepartmentContainerPageTitle();
+        }
+      }
       if (!response?.depid) return;
       if (!departmentContainerModeEnabled || !response.switchPending || !current) return;
       const targetLink = Array.from(document.querySelectorAll(SLOWSEARCH_CITIES_LINK_SELECTOR))
